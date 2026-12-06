@@ -23,6 +23,7 @@ import {
 import { INITIAL_SEED_BLOGS, INITIAL_SEED_PROJECTS } from '../data/agencyData';
 import type {
   AdminRole,
+  AiIntegrationRecord,
   AllowedAdminRecord,
   BlogPostInput,
   BlogPostRecord,
@@ -1043,5 +1044,156 @@ export async function saveSiteSettingsPrivateAdmin(
     handleFirestoreError(error, OperationType.WRITE, docPath);
   }
 }
+
+// ------------------------------------------------------------------
+// AI Integrations Non-Secret Metadata Mirror (Keys Stay Server-Side)
+// ------------------------------------------------------------------
+export async function syncAiIntegrationMetadataToFirestore(
+  item: AiIntegrationRecord
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) return;
+  const legacyAllowedProviders = new Set([
+    'gemini',
+    'openai',
+    'anthropic',
+    'deepseek',
+    'openrouter',
+    'groq',
+    'custom',
+  ]);
+  if (!legacyAllowedProviders.has(item.provider)) return;
+  const safeStatus =
+    item.connectionStatus === 'disconnected' ? 'untested' : item.connectionStatus;
+  const safeKeySource =
+    item.keySource === 'stored' || item.keySource === 'env' ? item.keySource : 'none';
+  try {
+    await setDoc(doc(db, 'aiIntegrations', item.id), {
+      provider: item.provider,
+      name: item.name.trim().slice(0, 80),
+      enabled: Boolean(item.enabled),
+      baseUrl: item.baseUrl.trim().slice(0, 500),
+      defaultModel: item.defaultModel.trim().slice(0, 140),
+      availableModels: item.availableModels.slice(0, 120),
+      connectionStatus: safeStatus,
+      lastTestedAt: (item.lastTestedAt || '').slice(0, 64),
+      lastError: (item.lastError || '').slice(0, 500),
+      lastErrorCategory: (item.lastErrorCategory || '').slice(0, 40),
+      hasApiKey: Boolean(item.hasApiKey || item.hasOAuthTokens),
+      keySource: safeKeySource,
+      keyHint: (item.keyHint || '').slice(0, 32),
+      updatedByUid: user.uid,
+      updatedByEmail: user.email,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Non-blocking AI integration Firestore metadata sync warning:', err);
+  }
+}
+
+export async function deleteAiIntegrationMetadataFromFirestore(id: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) return;
+  try {
+    await deleteDoc(doc(db, 'aiIntegrations', id));
+  } catch (err) {
+    console.warn('Non-blocking AI integration Firestore metadata delete warning:', err);
+  }
+}
+
+// ------------------------------------------------------------------
+// Published No-Build Runtime Config & Immutable Release History Mirror
+// ------------------------------------------------------------------
+export async function syncPublishedRuntimeToFirestore(bundle: {
+  revision: number;
+  releaseId: string;
+  publishedAt: string;
+  etag: string;
+  operations: unknown[];
+  seoOverrides: unknown[];
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) return;
+  try {
+    const serializedOps = JSON.stringify(bundle.operations || []).slice(0, 200000);
+    const serializedSeo = JSON.stringify(bundle.seoOverrides || []).slice(0, 32000);
+    await setDoc(doc(db, 'publishedRuntime', 'active'), {
+      schemaVersion: 1,
+      revision: Math.max(0, Math.round(bundle.revision || 0)),
+      releaseId: (bundle.releaseId || 'rel-0').slice(0, 120),
+      publishedAt: (bundle.publishedAt || new Date().toISOString()).slice(0, 64),
+      etag: (bundle.etag || '').slice(0, 120),
+      operationsJson: serializedOps,
+      seoOverridesJson: serializedSeo,
+      updatedByUid: user.uid,
+      updatedByEmail: user.email.slice(0, 200),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Non-blocking publishedRuntime Firestore mirror warning:', err);
+  }
+}
+
+export async function fetchPublishedRuntimeFromFirestore(): Promise<{
+  schemaVersion: 1;
+  revision: number;
+  releaseId: string;
+  publishedAt: string;
+  publishedBy: string;
+  operations: never[];
+  seoOverrides: never[];
+  etag: string;
+} | null> {
+  try {
+    const snap = await getDoc(doc(db, 'publishedRuntime', 'active'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      schemaVersion: 1,
+      revision: typeof d.revision === 'number' ? d.revision : 0,
+      releaseId: typeof d.releaseId === 'string' ? d.releaseId : 'rel-0',
+      publishedAt: typeof d.publishedAt === 'string' ? d.publishedAt : '',
+      publishedBy: 'system',
+      operations: typeof d.operationsJson === 'string' ? JSON.parse(d.operationsJson) : [],
+      seoOverrides: typeof d.seoOverridesJson === 'string' ? JSON.parse(d.seoOverridesJson) : [],
+      etag: typeof d.etag === 'string' ? d.etag : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function recordPublishingHistoryToFirestore(record: {
+  releaseId: string;
+  revision: number;
+  previousRevision: number;
+  workspaceId: string;
+  modificationSummary: string;
+  modifiedPages: string[];
+  status: 'published' | 'rolled_back' | 'failed';
+  buildCount: number;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) return;
+  const safeId = record.releaseId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
+  try {
+    await setDoc(doc(db, 'studioPublishingRecords', safeId), {
+      releaseId: safeId,
+      revision: Math.max(0, Math.round(record.revision)),
+      previousRevision: Math.max(0, Math.round(record.previousRevision)),
+      workspaceId: (record.workspaceId || 'ws-primary').slice(0, 100),
+      modificationSummary: (record.modificationSummary || '').slice(0, 600),
+      modifiedPages: (record.modifiedPages || ['/']).slice(0, 30),
+      status: record.status,
+      buildCount: Math.max(0, Math.round(record.buildCount)),
+      publishedByUid: user.uid,
+      publishedByEmail: user.email.slice(0, 200),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Non-blocking studioPublishingRecords Firestore mirror warning:', err);
+  }
+}
+
 
 

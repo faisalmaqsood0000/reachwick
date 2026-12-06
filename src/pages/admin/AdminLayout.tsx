@@ -3,9 +3,11 @@ import {
   AudioLines,
   Calendar,
   ChevronDown,
+  Cpu,
   ExternalLink,
   FileText,
   FolderKanban,
+  History,
   Inbox,
   LayoutDashboard,
   LayoutTemplate,
@@ -14,6 +16,8 @@ import {
   Mail,
   Menu,
   MessageSquareText,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   ShieldAlert,
   Sparkles,
@@ -50,6 +54,8 @@ import { AdminBookings } from './AdminBookings';
 import { AdminIntegrations } from './AdminIntegrations';
 import { AdminEmailStudio } from './AdminEmailStudio';
 import { AdminWebsiteStudio } from './AdminWebsiteStudio';
+import { AdminAiIntegrations } from './AdminAiIntegrations';
+import { AdminVersionHistory } from './AdminVersionHistory';
 import { MediaStudioPanel } from '../../components/admin/MediaStudioPanel';
 
 type AdminTab =
@@ -61,6 +67,8 @@ type AdminTab =
   | 'bookings'
   | 'emails'
   | 'website_studio'
+  | 'version_history'
+  | 'ai_integrations'
   | 'voice'
   | 'integrations'
   | 'media'
@@ -97,7 +105,15 @@ const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
   },
   website_studio: {
     title: 'AI Website Studio',
-    subtitle: 'Multi-device website preview with integrated studio assistant workspace.',
+    subtitle: 'Multi-device visual editing, persistent drafts, and No-Build Runtime Publishing.',
+  },
+  version_history: {
+    title: 'Version History & Recovery',
+    subtitle: 'Immutable releases, visual revision comparison, verified backups, audit logs, and AI governance.',
+  },
+  ai_integrations: {
+    title: 'AI Integrations',
+    subtitle: 'Manage encrypted AI provider credentials, live connection verification, and model discovery.',
   },
   voice: {
     title: 'Live Voice AI Training',
@@ -125,6 +141,14 @@ export function AdminLayout() {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [inboxOpen, setInboxOpen] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Automatically collapse the global left sidebar whenever AI Website Studio opens
+  useEffect(() => {
+    if (activeTab === 'website_studio') {
+      setSidebarCollapsed(true);
+    }
+  }, [activeTab]);
 
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [blogs, setBlogs] = useState<BlogPostRecord[]>([]);
@@ -307,6 +331,8 @@ export function AdminLayout() {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'website_studio', label: 'AI Website Studio', icon: LayoutTemplate },
+    { id: 'version_history', label: 'Version History', icon: History },
+    { id: 'ai_integrations', label: 'AI Integrations', icon: Cpu },
     { id: 'emails', label: 'Email Studio & AI', icon: Mail },
     { id: 'voice', label: 'Live Voice AI', icon: AudioLines },
     { id: 'integrations', label: 'Integrations & Social', icon: Plug },
@@ -460,10 +486,33 @@ export function AdminLayout() {
 
   return (
     <div className="min-h-screen bg-[#F6F7F8] flex">
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:block w-[262px] shrink-0 bg-[#101114] text-white fixed inset-y-0 left-0 z-30">
+      {/* Desktop Globally Collapsible Fixed Sidebar */}
+      <aside
+        aria-hidden={sidebarCollapsed}
+        className={`hidden lg:block w-[262px] shrink-0 bg-[#101114] text-white fixed inset-y-0 left-0 z-30 transition-transform duration-200 ease-out ${
+          sidebarCollapsed ? '-translate-x-full pointer-events-none' : 'translate-x-0'
+        }`}
+      >
         {SidebarContent}
       </aside>
+
+      {/* Premium Sidebar Boundary Toggle Button (straddles sidebar/workspace boundary; distinct open vs close icons) */}
+      <button
+        type="button"
+        onClick={() => setSidebarCollapsed((c) => !c)}
+        aria-label={sidebarCollapsed ? 'Open sidebar' : 'Collapse sidebar'}
+        aria-expanded={!sidebarCollapsed}
+        title={sidebarCollapsed ? 'Open sidebar' : 'Collapse sidebar'}
+        className={`hidden lg:flex fixed top-[66px] z-40 h-7 w-7 items-center justify-center rounded-full border border-[#D4D8E0] bg-white text-[#101114] shadow-[0_4px_14px_rgba(16,17,20,0.16)] ring-2 ring-white/80 hover:bg-[#101114] hover:text-white hover:border-[#101114] transition-all duration-200 ease-out cursor-pointer ${
+          sidebarCollapsed ? 'left-[18px] -translate-x-1/2' : 'left-[262px] -translate-x-1/2'
+        }`}
+      >
+        {sidebarCollapsed ? (
+          <PanelLeftOpen className="w-3.5 h-3.5" />
+        ) : (
+          <PanelLeftClose className="w-3.5 h-3.5" />
+        )}
+      </button>
 
       {/* Mobile Drawer */}
       {mobileNavOpen && (
@@ -481,7 +530,11 @@ export function AdminLayout() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-[262px] min-w-0 flex flex-col">
+      <div
+        className={`flex-1 min-w-0 flex flex-col transition-[padding] duration-200 ease-out ${
+          sidebarCollapsed ? 'lg:pl-0' : 'lg:pl-[262px]'
+        }`}
+      >
         <header className="sticky top-0 z-20 bg-white border-b border-[#E5E7EB] h-20 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -516,7 +569,11 @@ export function AdminLayout() {
 
         {activeTab === 'website_studio' ? (
           <main className="w-full flex-1 min-w-0">
-            <AdminWebsiteStudio />
+            <AdminWebsiteStudio
+              onOpenAiIntegrations={() => setActiveTab('ai_integrations')}
+              onOpenVersionHistory={() => setActiveTab('version_history')}
+              onExitStudio={() => setActiveTab('overview')}
+            />
           </main>
         ) : (
           <main className="p-4 sm:p-8 max-w-7xl w-full mx-auto flex-1">
@@ -545,6 +602,10 @@ export function AdminLayout() {
             {activeTab === 'bookings' && (
               <AdminBookings bookings={bookings} onChanged={handleDataChanged} />
             )}
+            {activeTab === 'version_history' && (
+              <AdminVersionHistory onOpenStudio={() => setActiveTab('website_studio')} />
+            )}
+            {activeTab === 'ai_integrations' && <AdminAiIntegrations />}
             {activeTab === 'emails' && <AdminEmailStudio />}
             {activeTab === 'voice' && <AdminVoiceAssistant />}
             {activeTab === 'integrations' && (

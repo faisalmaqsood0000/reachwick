@@ -15,11 +15,124 @@ import {
   type FunctionDeclaration,
   type LiveServerMessage,
 } from '@google/genai';
+import { fileURLToPath } from 'node:url';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 
-const PORT = 3000;
+interface FirebaseAppletConfig {
+  projectId: string;
+  firestoreDatabaseId?: string;
+  apiKey?: string;
+  authDomain?: string;
+}
+
+function loadFirebaseAppletConfig(): FirebaseAppletConfig {
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(moduleDir, 'firebase-applet-config.json'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return JSON.parse(fs.readFileSync(candidate, 'utf-8')) as FirebaseAppletConfig;
+    }
+  }
+  throw new Error('firebase-applet-config.json not found at project root.');
+}
+
+const firebaseConfig = loadFirebaseAppletConfig();
+import {
+  INTELLIGENCE_LEVEL_SPECS,
+  PROVIDER_CATALOG,
+  clampTimeoutMs,
+  deleteAiIntegration,
+  disconnectAiIntegration,
+  discoverAndSaveIntegrationModels,
+  executeStudioAdvisoryChat,
+  getAiIntegrationById,
+  getIntegrationModelsWithCapabilities,
+  getStudioPreferences,
+  isValidIntelligenceLevel,
+  isValidProviderId,
+  listAiIntegrations,
+  refreshIntegrationOAuthToken,
+  saveOAuthConnectionFromExchange,
+  saveStudioPreferences,
+  setDefaultAiIntegration,
+  streamStudioAdvisoryChat,
+  testStoredIntegrationConnection,
+  upsertAiIntegration,
+  validateStudioAttachments,
+  type AiAuthMethod,
+  type ErrorCategory,
+  type StudioChatRequest,
+  type StudioSelectedTargetRef,
+} from './server/aiIntegrationsStore.ts';
+import {
+  consumePendingOAuthSession,
+  createOAuthAuthorizationUrl,
+  exchangeOAuthCode,
+  getOAuthReadinessMap,
+  isOAuthSupportedProvider,
+  renderOAuthCallbackHtml,
+  type OAuthFlowMode,
+} from './server/aiOAuthManager.ts';
+import {
+  executeStudioRuntimeEdit,
+  validateRuntimeEditPlan,
+} from './server/studioRuntimeEngine.ts';
+import {
+  discardDraftWorkspace,
+  getActiveDraftWorkspace,
+  getActivePublishedBundle,
+  getPublishingCenterOverview,
+  readSafeRuntimeArtifact,
+  saveDraftWorkspace,
+  validateOperationsForPublishing,
+} from './server/runtimePublishingEngine.ts';
+import {
+  appendAuditLog,
+  buildAuthorizedBackupDownload,
+  checkAiUsageQuotaBeforeRequest,
+  compareStoredRevisions,
+  createDraftFromRevision,
+  createVerifiedBackupSnapshot,
+  executeSelectiveRecovery,
+  executeUnifiedRuntimePublish,
+  executeUnifiedRuntimeRollback,
+  getAiUsageDashboardSummary,
+  getAuditHistory,
+  getBackupStorageSummary,
+  getEmergencyRecoveryStatus,
+  getProductionBuildMetrics,
+  getSourceWorkspaceState,
+  getStoredRevisionBundle,
+  getStudioGovernanceSettings,
+  listEditableSourceFiles,
+  listUnifiedReleases,
+  publishSourceWorkspaceWithCombinedBuild,
+  recordAiUsageEvent,
+  renderIndependentEmergencyRecoveryHtml,
+  rollbackSourceCodeFromVerifiedArtifact,
+  runControlledStagingFailureRecoveryTest,
+  runSafeBackupCleanup,
+  setEmergencyDeploymentJobsDisabled,
+  stageSourceWorkspacePatch,
+  toggleBackupProtection,
+  undoRedoSourcePatch,
+  updateAiUsageLimits,
+  updateBackupRetentionPolicy,
+  updateStudioGovernanceSettings,
+  verifyBackupIntegrity,
+} from './server/studioReleaseAndRecoveryEngine.ts';
+import type {
+  PageRuntimeSnapshot,
+  RuntimeEditOperation,
+  SelectiveRecoveryScope,
+  SeoOverrideConfig,
+} from './src/types/runtimeEditing.ts';
+
+const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
 const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
 const DATA_DIR = path.resolve(ROOT_DIR, '.reachwick-data');
@@ -117,6 +230,112 @@ async function requireVerifiedAuth(
   } catch (err) {
     console.error('Token verification failed:', err);
     res.status(401).json({ error: 'Invalid or expired session token. Please sign in again.' });
+  }
+}
+
+const BOOTSTRAPPED_ADMIN_EMAIL = 'faisalmaqsood0000@gmail.com';
+const verifiedAdminCache = new Map<string, number>();
+
+function normalizeAdminEmailKey(email: string): string {
+  return email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
+}
+
+async function isApprovedAdminAccount(email: string, idToken: string): Promise<boolean> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+
+  const envAdmins = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (envAdmins.includes(normalized)) return true;
+
+  const cachedUntil = verifiedAdminCache.get(normalized);
+  if (cachedUntil && cachedUntil > Date.now()) {
+    return true;
+  }
+
+  // Verify against Firestore /allowedAdmins/{emailKey} using the user's own verified ID token
+  try {
+    const emailKey = normalizeAdminEmailKey(normalized);
+    const dbId = encodeURIComponent(firebaseConfig.firestoreDatabaseId || '(default)');
+    const projectId = encodeURIComponent(firebaseConfig.projectId);
+    const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/allowedAdmins/${encodeURIComponent(emailKey)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const resp = await fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${idToken}` },
+        signal: controller.signal,
+      });
+      if (resp.ok) {
+        verifiedAdminCache.set(normalized, Date.now() + 60_000);
+        return true;
+      }
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
+}
+
+async function requireAdminAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required. Please sign in to the ReachWick Admin panel.' });
+      return;
+    }
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) {
+      res.status(401).json({ error: 'Missing authentication token.' });
+      return;
+    }
+    const decoded = await adminAuth.verifyIdToken(token);
+    if (!decoded.email || decoded.email_verified !== true) {
+      res.status(403).json({ error: 'A verified Google account email is required.' });
+      return;
+    }
+    const approved = await isApprovedAdminAccount(decoded.email, token);
+    if (!approved) {
+      res.status(403).json({ error: 'Admin privileges are required to manage AI integrations.' });
+      return;
+    }
+    req.user = decoded;
+    next();
+  } catch (err) {
+    console.error('Admin token verification failed:', err);
+    res.status(401).json({ error: 'Invalid or expired session token. Please sign in again.' });
+  }
+}
+
+function errorCategoryToHttpStatus(category?: ErrorCategory): number {
+  switch (category) {
+    case 'invalid_api_key':
+    case 'token_expired':
+      return 401;
+    case 'insufficient_permissions':
+    case 'subscription_ineligible':
+    case 'billing_approval_required':
+      return 403;
+    case 'quota_exceeded':
+      return 429;
+    case 'model_unavailable':
+      return 404;
+    case 'invalid_endpoint':
+      return 400;
+    case 'network_error':
+      return 502;
+    default:
+      return 502;
   }
 }
 
@@ -882,36 +1101,23 @@ async function callOpenAiChat(params: {
   return (payload.choices?.[0]?.message?.content || '').trim();
 }
 
-const startupGeminiKey = readGeminiApiKey();
+let cachedGenAiClient: GoogleGenAI | null = null;
+let cachedGenAiKey: string | null = null;
 
-const sharedAi = startupGeminiKey
-  ? new GoogleGenAI({
-      apiKey: startupGeminiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    })
-  : null;
-
-const liveAi = startupGeminiKey
-  ? new GoogleGenAI({
-      apiKey: startupGeminiKey,
-      apiVersion: 'v1beta',
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    })
-  : null;
+let cachedLiveGenAiClient: GoogleGenAI | null = null;
+let cachedLiveGenAiKey: string | null = null;
 
 function getGenAIClient(): GoogleGenAI | null {
-  if (sharedAi) return sharedAi;
   const key = readGeminiApiKey();
-  if (!key) return null;
-  return new GoogleGenAI({
+  if (!key) {
+    cachedGenAiClient = null;
+    cachedGenAiKey = null;
+    return null;
+  }
+  if (cachedGenAiClient && cachedGenAiKey === key) {
+    return cachedGenAiClient;
+  }
+  const client = new GoogleGenAI({
     apiKey: key,
     httpOptions: {
       headers: {
@@ -919,13 +1125,22 @@ function getGenAIClient(): GoogleGenAI | null {
       },
     },
   });
+  cachedGenAiClient = client;
+  cachedGenAiKey = key;
+  return client;
 }
 
 function getLiveGenAIClient(): GoogleGenAI | null {
-  if (liveAi) return liveAi;
   const key = readGeminiApiKey();
-  if (!key) return null;
-  return new GoogleGenAI({
+  if (!key) {
+    cachedLiveGenAiClient = null;
+    cachedLiveGenAiKey = null;
+    return null;
+  }
+  if (cachedLiveGenAiClient && cachedLiveGenAiKey === key) {
+    return cachedLiveGenAiClient;
+  }
+  const client = new GoogleGenAI({
     apiKey: key,
     apiVersion: 'v1beta',
     httpOptions: {
@@ -934,6 +1149,9 @@ function getLiveGenAIClient(): GoogleGenAI | null {
       },
     },
   });
+  cachedLiveGenAiClient = client;
+  cachedLiveGenAiKey = key;
+  return client;
 }
 
 // ------------------------------------------------------------------
@@ -1476,7 +1694,10 @@ async function startServer(): Promise<void> {
   // Custom ReachWick Booking & Meeting Automation Routes (Zero Calendly)
   // ------------------------------------------------------------------
   app.get('/api/bookings/availability', (req: Request, res: Response) => {
-    const rawDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    const rawDate =
+      typeof req.query.date === 'string' && req.query.date.trim().length > 0
+        ? req.query.date.trim()
+        : new Date().toISOString().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
       res.status(400).json({ error: 'Invalid date parameter. Expected YYYY-MM-DD.' });
       return;
@@ -2866,10 +3087,1603 @@ async function startServer(): Promise<void> {
     }
   );
 
+  // ------------------------------------------------------------------
+  // AI Integrations Management & AI Website Studio Advisory Chat APIs
+  // ------------------------------------------------------------------
+  const INTEGRATION_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+
+  app.get(
+    '/api/ai-integrations',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({
+        catalog: Object.values(PROVIDER_CATALOG),
+        oauthReadiness: getOAuthReadinessMap(),
+        items: listAiIntegrations(),
+      });
+    }
+  );
+
+  // Official OAuth 2.0 + PKCE Initiation (returns provider authorization URL directly for popup)
+  app.post(
+    '/api/ai-integrations/oauth/start',
+    requireAdminAuth,
+    rateLimit(25),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as {
+        provider?: unknown;
+        mode?: unknown;
+        integrationId?: unknown;
+        name?: unknown;
+        gcpProjectId?: unknown;
+        gcpLocation?: unknown;
+        anthropicUserProfileId?: unknown;
+      };
+
+      if (typeof body.provider !== 'string' || !isOAuthSupportedProvider(body.provider)) {
+        res.status(400).json({
+          ok: false,
+          error:
+            'Official account-based OAuth is only supported for OpenAI (Sign in with ChatGPT), Google Gemini (Google Cloud OAuth), Anthropic Claude (Claude Platform OAuth), and OpenRouter (PKCE).',
+        });
+        return;
+      }
+
+      if (body.integrationId !== undefined) {
+        if (typeof body.integrationId !== 'string' || !INTEGRATION_ID_REGEX.test(body.integrationId)) {
+          res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+          return;
+        }
+      }
+
+      const validModes: OAuthFlowMode[] = [
+        'identity',
+        'plan_usage',
+        'generative_language',
+        'vertex_ai',
+        'linked_billing',
+        'pkce_key',
+      ];
+      const mode =
+        typeof body.mode === 'string' && validModes.includes(body.mode as OAuthFlowMode)
+          ? (body.mode as OAuthFlowMode)
+          : undefined;
+
+      const result = await createOAuthAuthorizationUrl({
+        provider: body.provider,
+        adminEmail: req.user?.email || '',
+        mode,
+        integrationId: typeof body.integrationId === 'string' ? body.integrationId : undefined,
+        name: typeof body.name === 'string' ? body.name.slice(0, 80) : undefined,
+        gcpProjectId:
+          typeof body.gcpProjectId === 'string' ? body.gcpProjectId.slice(0, 120) : undefined,
+        gcpLocation:
+          typeof body.gcpLocation === 'string' ? body.gcpLocation.slice(0, 64) : undefined,
+        anthropicUserProfileId:
+          typeof body.anthropicUserProfileId === 'string'
+            ? body.anthropicUserProfileId.slice(0, 120)
+            : undefined,
+      });
+
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+
+      res.json(result);
+    }
+  );
+
+  // Official OAuth Callback Handler (supports both with and without trailing slash)
+  const handleOAuthCallback = async (req: Request, res: Response) => {
+    const providerParam = String(req.params.provider || '').toLowerCase();
+    if (!isOAuthSupportedProvider(providerParam)) {
+      res.status(400).send('Unsupported OAuth provider.');
+      return;
+    }
+
+    const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
+    const errorDesc =
+      typeof req.query.error_description === 'string' ? req.query.error_description : '';
+    if (errorParam) {
+      res
+        .status(400)
+        .setHeader('Content-Type', 'text/html; charset=utf-8')
+        .send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            provider: providerParam,
+            error: errorDesc ? `${errorParam}: ${errorDesc}` : `Provider rejected authorisation (${errorParam}).`,
+          })
+        );
+      return;
+    }
+
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+
+    if (!code || !state) {
+      res
+        .status(400)
+        .setHeader('Content-Type', 'text/html; charset=utf-8')
+        .send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            provider: providerParam,
+            error: 'Missing OAuth authorization code or state parameter.',
+          })
+        );
+      return;
+    }
+
+    const session = consumePendingOAuthSession(providerParam, state);
+    if (!session) {
+      res
+        .status(400)
+        .setHeader('Content-Type', 'text/html; charset=utf-8')
+        .send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            provider: providerParam,
+            error:
+              'Invalid or expired OAuth state token. Please close this window and start Connect Account again.',
+          })
+        );
+      return;
+    }
+
+    const exchange = await exchangeOAuthCode(session, code);
+    if (!exchange.ok) {
+      res
+        .status(400)
+        .setHeader('Content-Type', 'text/html; charset=utf-8')
+        .send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            provider: providerParam,
+            error: exchange.error,
+          })
+        );
+      return;
+    }
+
+    const saved = await saveOAuthConnectionFromExchange(session, exchange);
+    res
+      .status(200)
+      .setHeader('Content-Type', 'text/html; charset=utf-8')
+      .send(
+        renderOAuthCallbackHtml({
+          ok: true,
+          provider: providerParam,
+          integrationId: saved.id,
+          accountLabel: saved.connectedAccount?.label || saved.name,
+        })
+      );
+  };
+
+  app.get(
+    [
+      '/api/ai-integrations/oauth/callback/:provider',
+      '/api/ai-integrations/oauth/callback/:provider/',
+    ],
+    rateLimit(30),
+    handleOAuthCallback
+  );
+
+  app.post(
+    '/api/ai-integrations',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as {
+        id?: unknown;
+        provider?: unknown;
+        authMethod?: unknown;
+        name?: unknown;
+        enabled?: unknown;
+        isDefault?: unknown;
+        baseUrl?: unknown;
+        timeoutMs?: unknown;
+        apiKey?: unknown;
+        clearApiKey?: unknown;
+        defaultModel?: unknown;
+        availableModels?: unknown;
+        gcpProjectId?: unknown;
+        gcpLocation?: unknown;
+        anthropicUserProfileId?: unknown;
+      };
+
+      if (!isValidProviderId(body.provider)) {
+        res.status(400).json({ ok: false, error: 'A valid AI provider must be selected.' });
+        return;
+      }
+
+      if (body.id !== undefined) {
+        if (typeof body.id !== 'string' || !INTEGRATION_ID_REGEX.test(body.id)) {
+          res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+          return;
+        }
+      }
+
+      const authMethod: AiAuthMethod | undefined =
+        body.authMethod === 'api_key' ||
+        body.authMethod === 'oauth_account' ||
+        body.authMethod === 'server_endpoint'
+          ? body.authMethod
+          : undefined;
+
+      const result = upsertAiIntegration({
+        id: typeof body.id === 'string' ? body.id : undefined,
+        provider: body.provider,
+        authMethod,
+        name: typeof body.name === 'string' ? body.name : undefined,
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        isDefault: typeof body.isDefault === 'boolean' ? body.isDefault : undefined,
+        baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+        timeoutMs: body.timeoutMs !== undefined ? clampTimeoutMs(body.timeoutMs) : undefined,
+        apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
+        clearApiKey: body.clearApiKey === true,
+        defaultModel: typeof body.defaultModel === 'string' ? body.defaultModel : undefined,
+        availableModels: Array.isArray(body.availableModels)
+          ? body.availableModels.map((m) => String(m))
+          : undefined,
+        gcpProjectId: typeof body.gcpProjectId === 'string' ? body.gcpProjectId : undefined,
+        gcpLocation: typeof body.gcpLocation === 'string' ? body.gcpLocation : undefined,
+        anthropicUserProfileId:
+          typeof body.anthropicUserProfileId === 'string'
+            ? body.anthropicUserProfileId
+            : undefined,
+      });
+
+      if (!result.ok) {
+        res.status(400).json({ ok: false, error: result.error });
+        return;
+      }
+
+      res.status(201).json({ ok: true, item: result.item });
+    }
+  );
+
+  // Studio Preferences (registered before /:id to avoid PUT route shadowing)
+  app.get(
+    '/api/ai-integrations/studio-preferences',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const email = req.user?.email || '';
+      res.json({
+        ok: true,
+        preferences: getStudioPreferences(email),
+        levels: Object.values(INTELLIGENCE_LEVEL_SPECS).map((spec) => ({
+          id: spec.id,
+          label: spec.label,
+          summary: spec.summary,
+          historyLimit: spec.historyLimit,
+          maxOutputTokens: spec.maxOutputTokens,
+          maxContextChars: spec.maxContextChars,
+          maxToolSteps: spec.maxToolSteps,
+          validationDepth: spec.validationDepth,
+        })),
+      });
+    }
+  );
+
+  app.put(
+    '/api/ai-integrations/studio-preferences',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const email = req.user?.email || '';
+      const body = (req.body || {}) as {
+        integrationId?: unknown;
+        model?: unknown;
+        intelligenceLevel?: unknown;
+      };
+
+      if (
+        body.integrationId !== undefined &&
+        (typeof body.integrationId !== 'string' ||
+          (body.integrationId.length > 0 && !INTEGRATION_ID_REGEX.test(body.integrationId)))
+      ) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+
+      if (
+        body.intelligenceLevel !== undefined &&
+        !isValidIntelligenceLevel(body.intelligenceLevel)
+      ) {
+        res.status(400).json({ ok: false, error: 'Invalid intelligence level.' });
+        return;
+      }
+
+      const saved = saveStudioPreferences(email, {
+        integrationId: typeof body.integrationId === 'string' ? body.integrationId : undefined,
+        model: typeof body.model === 'string' ? body.model : undefined,
+        intelligenceLevel: isValidIntelligenceLevel(body.intelligenceLevel)
+          ? body.intelligenceLevel
+          : undefined,
+      });
+
+      res.json({ ok: true, preferences: saved });
+    }
+  );
+
+  app.get(
+    '/api/ai-integrations/:id/models',
+    requireAdminAuth,
+    rateLimit(30),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const refresh = req.query.refresh === 'true' || req.query.refresh === '1';
+      const result = await getIntegrationModelsWithCapabilities(id, refresh);
+      if (!result.ok) {
+        const status = errorCategoryToHttpStatus(result.errorCategory);
+        res.status(status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.put(
+    '/api/ai-integrations/:id',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+
+      const existing = getAiIntegrationById(id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'AI integration not found.' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        provider?: unknown;
+        name?: unknown;
+        enabled?: unknown;
+        isDefault?: unknown;
+        baseUrl?: unknown;
+        timeoutMs?: unknown;
+        apiKey?: unknown;
+        clearApiKey?: unknown;
+        defaultModel?: unknown;
+        availableModels?: unknown;
+        gcpProjectId?: unknown;
+        gcpLocation?: unknown;
+        anthropicUserProfileId?: unknown;
+      };
+
+      const provider = isValidProviderId(body.provider) ? body.provider : existing.provider;
+      const result = upsertAiIntegration({
+        id,
+        provider,
+        name: typeof body.name === 'string' ? body.name : undefined,
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+        isDefault: typeof body.isDefault === 'boolean' ? body.isDefault : undefined,
+        baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+        timeoutMs: body.timeoutMs !== undefined ? clampTimeoutMs(body.timeoutMs) : undefined,
+        apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
+        clearApiKey: body.clearApiKey === true,
+        defaultModel: typeof body.defaultModel === 'string' ? body.defaultModel : undefined,
+        availableModels: Array.isArray(body.availableModels)
+          ? body.availableModels.map((m) => String(m))
+          : undefined,
+        gcpProjectId: typeof body.gcpProjectId === 'string' ? body.gcpProjectId : undefined,
+        gcpLocation: typeof body.gcpLocation === 'string' ? body.gcpLocation : undefined,
+        anthropicUserProfileId:
+          typeof body.anthropicUserProfileId === 'string'
+            ? body.anthropicUserProfileId
+            : undefined,
+      });
+
+      if (!result.ok) {
+        res.status(400).json({ ok: false, error: result.error });
+        return;
+      }
+
+      res.json({ ok: true, item: result.item });
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/:id/disconnect',
+    requireAdminAuth,
+    rateLimit(30),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const result = await disconnectAiIntegration(id);
+      if (!result.ok) {
+        res.status(404).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/:id/set-default',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const result = setDefaultAiIntegration(id);
+      if (!result.ok) {
+        res.status(404).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/:id/refresh-token',
+    requireAdminAuth,
+    rateLimit(20),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const result = await refreshIntegrationOAuthToken(id);
+      if (!result.ok) {
+        res.status(result.item ? 401 : 404).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.patch(
+    '/api/ai-integrations/:id/toggle',
+    requireAdminAuth,
+    rateLimit(40),
+    (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const existing = getAiIntegrationById(id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'AI integration not found.' });
+        return;
+      }
+      const { enabled } = (req.body || {}) as { enabled?: unknown };
+      if (typeof enabled !== 'boolean') {
+        res.status(400).json({ ok: false, error: 'Expected boolean "enabled" field.' });
+        return;
+      }
+      const result = upsertAiIntegration({
+        id,
+        provider: existing.provider,
+        enabled,
+      });
+      if (!result.ok) {
+        res.status(400).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json({ ok: true, item: result.item });
+    }
+  );
+
+  app.delete(
+    '/api/ai-integrations/:id',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const removed = deleteAiIntegration(id);
+      if (!removed) {
+        res.status(404).json({ ok: false, error: 'AI integration not found.' });
+        return;
+      }
+      res.json({ ok: true });
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/:id/discover-models',
+    requireAdminAuth,
+    rateLimit(20),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const body = (req.body || {}) as { apiKey?: unknown; baseUrl?: unknown };
+      const result = await discoverAndSaveIntegrationModels(id, {
+        apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : undefined,
+        baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+      });
+
+      if (!result.ok) {
+        const status = result.item ? errorCategoryToHttpStatus(result.errorCategory) : 404;
+        res.status(status).json(result);
+        return;
+      }
+
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/:id/test',
+    requireAdminAuth,
+    rateLimit(20),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!INTEGRATION_ID_REGEX.test(id)) {
+        res.status(400).json({ ok: false, error: 'Invalid integration ID.' });
+        return;
+      }
+      const body = (req.body || {}) as {
+        apiKey?: unknown;
+        baseUrl?: unknown;
+        defaultModel?: unknown;
+      };
+      const result = await testStoredIntegrationConnection(id, {
+        apiKey: typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : undefined,
+        baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+        defaultModel: typeof body.defaultModel === 'string' ? body.defaultModel : undefined,
+      });
+
+      if (!result.ok) {
+        const status = result.item ? errorCategoryToHttpStatus(result.errorCategory) : 404;
+        res.status(status).json(result);
+        return;
+      }
+
+      res.json(result);
+    }
+  );
+
+  function parseTargetRef(raw: unknown): StudioSelectedTargetRef | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const sel = raw as Record<string, unknown>;
+    if (typeof sel.name !== 'string' || typeof sel.id !== 'string') return null;
+    return {
+      name: sel.name.slice(0, 140),
+      id: sel.id.slice(0, 180),
+      type: typeof sel.type === 'string' ? sel.type.slice(0, 80) : 'Element',
+      tag: typeof sel.tag === 'string' ? sel.tag.slice(0, 30) : '',
+      pagePath: typeof sel.pagePath === 'string' ? sel.pagePath.slice(0, 160) : '/',
+      parentComponent:
+        typeof sel.parentComponent === 'string' ? sel.parentComponent.slice(0, 140) : undefined,
+      isSharedGlobal: sel.isSharedGlobal === true,
+    };
+  }
+
+  function parseStudioChatBody(
+    rawBody: unknown
+  ): { ok: true; data: StudioChatRequest } | { ok: false; error: string } {
+    const body = (rawBody || {}) as {
+      integrationId?: unknown;
+      model?: unknown;
+      intelligenceLevel?: unknown;
+      message?: unknown;
+      history?: unknown;
+      pageLabel?: unknown;
+      pagePath?: unknown;
+      viewport?: unknown;
+      selectedElement?: unknown;
+      selectedElements?: unknown;
+      attachments?: unknown;
+    };
+
+    if (typeof body.integrationId !== 'string' || !INTEGRATION_ID_REGEX.test(body.integrationId)) {
+      return { ok: false, error: 'Select an enabled and connected AI provider first.' };
+    }
+    if (
+      typeof body.message !== 'string' ||
+      body.message.trim().length < 1 ||
+      body.message.trim().length > 4000
+    ) {
+      return { ok: false, error: 'Message must be between 1 and 4000 characters.' };
+    }
+
+    const attachmentsCheck = validateStudioAttachments(body.attachments);
+    if (!attachmentsCheck.ok) {
+      return { ok: false, error: attachmentsCheck.error };
+    }
+
+    const history = Array.isArray(body.history)
+      ? body.history
+          .filter(
+            (item): item is { role: 'user' | 'assistant'; text: string } =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              ((item as { role?: unknown }).role === 'user' ||
+                (item as { role?: unknown }).role === 'assistant') &&
+              typeof (item as { text?: unknown }).text === 'string'
+          )
+          .slice(-24)
+      : [];
+
+    const selectedElement = parseTargetRef(body.selectedElement);
+    const selectedElements = Array.isArray(body.selectedElements)
+      ? body.selectedElements
+          .slice(0, 10)
+          .map((item) => parseTargetRef(item))
+          .filter((item): item is StudioSelectedTargetRef => Boolean(item))
+      : undefined;
+
+    return {
+      ok: true,
+      data: {
+        integrationId: body.integrationId,
+        model: typeof body.model === 'string' ? body.model.slice(0, 140) : undefined,
+        intelligenceLevel: isValidIntelligenceLevel(body.intelligenceLevel)
+          ? body.intelligenceLevel
+          : 'medium',
+        message: body.message,
+        history,
+        pageLabel: typeof body.pageLabel === 'string' ? body.pageLabel.slice(0, 120) : undefined,
+        pagePath: typeof body.pagePath === 'string' ? body.pagePath.slice(0, 160) : undefined,
+        viewport: typeof body.viewport === 'string' ? body.viewport.slice(0, 40) : undefined,
+        selectedElement,
+        selectedElements,
+        attachments: attachmentsCheck.attachments,
+      },
+    };
+  }
+
+  app.post(
+    '/api/ai-integrations/studio-chat',
+    requireAdminAuth,
+    rateLimit(30),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const parsed = parseStudioChatBody(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ ok: false, error: parsed.error });
+        return;
+      }
+
+      const quota = checkAiUsageQuotaBeforeRequest();
+      if (!quota.ok) {
+        res.status(quota.status).json({ ok: false, error: quota.error });
+        return;
+      }
+
+      const started = Date.now();
+      const result = await executeStudioAdvisoryChat(parsed.data);
+      const integrationRec = getAiIntegrationById(parsed.data.integrationId);
+      recordAiUsageEvent({
+        provider: integrationRec?.provider || 'unknown',
+        model: parsed.data.model || integrationRec?.defaultModel || 'unknown',
+        operation: 'studio_chat',
+        inputTokens: Math.ceil(parsed.data.message.length / 4),
+        outputTokens: result.ok ? Math.ceil(result.reply.length / 4) : 0,
+        usageSource: 'estimated',
+        durationMs: Date.now() - started,
+        ok: result.ok,
+        errorCategory: result.ok ? undefined : result.errorCategory,
+      });
+
+      if (!result.ok) {
+        res.status(result.status).json({
+          ok: false,
+          error: result.error,
+          errorCategory: result.errorCategory,
+          billingSwitchRequired: result.billingSwitchRequired,
+          currentBillingMethod: result.currentBillingMethod,
+          alternativeConnections: result.alternativeConnections,
+        });
+        return;
+      }
+
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/studio-chat/stream',
+    requireAdminAuth,
+    rateLimit(30),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const parsed = parseStudioChatBody(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ ok: false, error: parsed.error });
+        return;
+      }
+
+      const quota = checkAiUsageQuotaBeforeRequest();
+      if (!quota.ok) {
+        res.status(quota.status).json({ ok: false, error: quota.error });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders();
+
+      const abortController = new AbortController();
+      const sendEvent = (event: string, data: Record<string, unknown>) => {
+        if (res.writableEnded || abortController.signal.aborted) return;
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          abortController.abort();
+        }
+      });
+
+      const started = Date.now();
+      let streamedChars = 0;
+      let streamErrorCategory: string | undefined;
+      let streamSucceeded = true;
+
+      try {
+        await streamStudioAdvisoryChat(
+          parsed.data,
+          {
+            onMeta: (meta) => sendEvent('meta', meta),
+            onDelta: (text) => {
+              streamedChars += text.length;
+              sendEvent('delta', { text });
+            },
+            onDone: (info) => sendEvent('done', info),
+            onError: (err) => {
+              streamSucceeded = false;
+              streamErrorCategory = err.errorCategory;
+              sendEvent('error', err);
+            },
+          },
+          abortController.signal
+        );
+      } finally {
+        const integrationRec = getAiIntegrationById(parsed.data.integrationId);
+        recordAiUsageEvent({
+          provider: integrationRec?.provider || 'unknown',
+          model: parsed.data.model || integrationRec?.defaultModel || 'unknown',
+          operation: 'studio_chat',
+          inputTokens: Math.ceil(parsed.data.message.length / 4),
+          outputTokens: Math.ceil(streamedChars / 4),
+          usageSource: 'estimated',
+          durationMs: Date.now() - started,
+          ok: streamSucceeded,
+          errorCategory: streamErrorCategory,
+        });
+        if (!res.writableEnded) {
+          res.end();
+        }
+      }
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/studio-edit',
+    requireAdminAuth,
+    rateLimit(30),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== 'object') {
+        res.status(400).json({ ok: false, error: 'Invalid request body.' });
+        return;
+      }
+      const integrationId = typeof body.integrationId === 'string' ? body.integrationId.trim() : '';
+      const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : '';
+      if (!integrationId) {
+        res.status(400).json({ ok: false, error: 'Please select a connected AI provider first.' });
+        return;
+      }
+      if (!instruction) {
+        res.status(400).json({ ok: false, error: 'Please enter an editing instruction.' });
+        return;
+      }
+
+      const history: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+      if (Array.isArray(body.history)) {
+        for (const item of body.history.slice(-8)) {
+          if (item && typeof item === 'object') {
+            const rec = item as Record<string, unknown>;
+            if (
+              (rec.role === 'user' || rec.role === 'assistant') &&
+              typeof rec.text === 'string' &&
+              rec.text.trim()
+            ) {
+              history.push({ role: rec.role, text: rec.text.slice(0, 2000) });
+            }
+          }
+        }
+      }
+
+      const rawSnap = (body.snapshot && typeof body.snapshot === 'object'
+        ? body.snapshot
+        : {}) as Partial<PageRuntimeSnapshot>;
+      const snapshot: PageRuntimeSnapshot = {
+        pagePath: typeof rawSnap.pagePath === 'string' ? rawSnap.pagePath.slice(0, 160) : '/',
+        pageLabel: typeof rawSnap.pageLabel === 'string' ? rawSnap.pageLabel.slice(0, 120) : 'Home',
+        viewport:
+          rawSnap.viewport === 'tablet' || rawSnap.viewport === 'mobile'
+            ? rawSnap.viewport
+            : 'desktop',
+        sections: Array.isArray(rawSnap.sections) ? rawSnap.sections.slice(0, 28) : [],
+        selectedElement: rawSnap.selectedElement || null,
+      };
+
+      const attachmentsCheck = validateStudioAttachments(body.attachments);
+      if (!attachmentsCheck.ok) {
+        res.status(400).json({ ok: false, error: attachmentsCheck.error });
+        return;
+      }
+
+      const docAppendix = attachmentsCheck.attachments
+        .filter((a) => a.kind === 'document' && a.textContent)
+        .map((a) => `\n[Attached ${a.name}]:\n${(a.textContent || '').slice(0, 4000)}`)
+        .join('');
+
+      const quota = checkAiUsageQuotaBeforeRequest();
+      if (!quota.ok) {
+        res.status(quota.status).json({ ok: false, error: quota.error });
+        return;
+      }
+
+      const started = Date.now();
+      const result = await executeStudioRuntimeEdit({
+        integrationId,
+        model: typeof body.model === 'string' ? body.model.slice(0, 140) : undefined,
+        intelligenceLevel: isValidIntelligenceLevel(body.intelligenceLevel)
+          ? body.intelligenceLevel
+          : 'medium',
+        instruction: `${instruction.slice(0, 3000)}${docAppendix}`,
+        history,
+        snapshot,
+      });
+
+      const integrationRec = getAiIntegrationById(integrationId);
+      recordAiUsageEvent({
+        provider: integrationRec?.provider || 'unknown',
+        model: (typeof body.model === 'string' && body.model) || integrationRec?.defaultModel || 'unknown',
+        operation: 'studio_edit',
+        inputTokens: Math.ceil((instruction.length + JSON.stringify(snapshot).length) / 4),
+        outputTokens: result.ok ? Math.ceil(JSON.stringify(result.plan).length / 4) : 0,
+        usageSource: 'estimated',
+        durationMs: Date.now() - started,
+        ok: result.ok,
+        errorCategory: result.ok ? undefined : result.errorCategory,
+      });
+
+      if (result.ok) {
+        appendAuditLog({
+          action: 'ai_modification_generated',
+          actor: req.user?.email || 'admin',
+          status: 'success',
+          summary: `AI generated ${result.plan.operations.length} runtime edit(s) on ${snapshot.pagePath} (${result.plan.classification})`,
+          metadata: {
+            operationsCount: result.plan.operations.length,
+            buildRequired: result.plan.classification === 'source_code_required',
+          },
+        });
+      }
+
+      if (!result.ok) {
+        res.status(result.status).json({
+          ok: false,
+          error: result.error,
+          errorCategory: result.errorCategory,
+          billingSwitchRequired: result.billingSwitchRequired,
+          currentBillingMethod: result.currentBillingMethod,
+          alternativeConnections: result.alternativeConnections,
+        });
+        return;
+      }
+
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/ai-integrations/studio-edit/validate',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== 'object') {
+        res.status(400).json({ ok: false, error: 'Invalid request body.' });
+        return;
+      }
+      const pagePath = typeof body.pagePath === 'string' ? body.pagePath.slice(0, 160) : '/';
+      const instruction =
+        typeof body.instruction === 'string' ? body.instruction.slice(0, 2000) : '';
+      const plan = validateRuntimeEditPlan(body.plan, {
+        pagePath,
+        instruction,
+        snapshot: (body.snapshot as PageRuntimeSnapshot | null | undefined) || null,
+      });
+      res.json({ ok: true, plan });
+    }
+  );
+
+  // =========================================================================
+  // PUBLIC NO-BUILD RUNTIME CONFIGURATION DELIVERY (ETag + 304, Zero Secrets)
+  // =========================================================================
+  app.get('/api/runtime/published', rateLimit(120), (req: Request, res: Response) => {
+    const bundle = getActivePublishedBundle();
+    res.setHeader('ETag', bundle.etag);
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    if (req.headers['if-none-match'] === bundle.etag) {
+      res.status(304).end();
+      return;
+    }
+    res.json({
+      schemaVersion: bundle.schemaVersion,
+      revision: bundle.revision,
+      releaseId: bundle.releaseId,
+      publishedAt: bundle.publishedAt,
+      operations: bundle.operations,
+      seoOverrides: bundle.seoOverrides,
+      etag: bundle.etag,
+    });
+  });
+
+  app.get('/runtime/:fileName', rateLimit(120), (req: Request, res: Response) => {
+    const fileName = String(req.params.fileName || '');
+    const artifact = readSafeRuntimeArtifact(fileName);
+    if (!artifact.ok) {
+      res.status(artifact.status).json({ error: artifact.error });
+      return;
+    }
+    res.setHeader('Content-Type', artifact.contentType);
+    res.setHeader('ETag', artifact.etag);
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    if (req.headers['if-none-match'] === artifact.etag) {
+      res.status(304).end();
+      return;
+    }
+    res.send(artifact.content);
+  });
+
+  // =========================================================================
+  // INDEPENDENT EMERGENCY RECOVERY CONSOLE (Outside React SPA & AI Edit Scope)
+  // =========================================================================
+  app.get('/recovery-console', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(renderIndependentEmergencyRecoveryHtml());
+  });
+
+  app.get(
+    '/api/recovery/status',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, ...getEmergencyRecoveryStatus() });
+    }
+  );
+
+  app.post(
+    '/api/recovery/restore',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (body.explicitApproval !== true) {
+        res.status(400).json({ ok: false, error: 'Explicit admin approval is required for emergency restore.' });
+        return;
+      }
+      const targetRevision =
+        typeof body.targetRevision === 'number' ? body.targetRevision : undefined;
+      const result = executeUnifiedRuntimeRollback({
+        adminEmail: req.user?.email || 'admin',
+        targetRevision,
+        isEmergency: true,
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/recovery/deployment-jobs',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const disabled = Boolean(body.disabled);
+      const reason = typeof body.reason === 'string' ? body.reason : '';
+      const state = setEmergencyDeploymentJobsDisabled(
+        disabled,
+        reason,
+        req.user?.email || 'admin'
+      );
+      res.json({ ok: true, emergencyControl: state });
+    }
+  );
+
+  // =========================================================================
+  // ADMIN-ONLY NO-BUILD PUBLISHING & PERSISTENT WORKSPACE ROUTES
+  // =========================================================================
+  app.get(
+    '/api/studio/publishing/overview',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const overview = getPublishingCenterOverview(req.user?.email || 'admin');
+      res.json({
+        ok: true,
+        ...overview,
+        buildMetrics: getProductionBuildMetrics(),
+        governance: getStudioGovernanceSettings(),
+      });
+    }
+  );
+
+  app.get(
+    '/api/studio/workspace',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const workspace = getActiveDraftWorkspace(req.user?.email || 'admin');
+      res.json({ ok: true, workspace });
+    }
+  );
+
+  app.put(
+    '/api/studio/workspace',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const operations = Array.isArray(body.operations)
+        ? (body.operations as RuntimeEditOperation[])
+        : [];
+      const seoOverrides = Array.isArray(body.seoOverrides)
+        ? (body.seoOverrides as SeoOverrideConfig[])
+        : [];
+      const name = typeof body.name === 'string' ? body.name.slice(0, 120) : undefined;
+      const baseRevision =
+        typeof body.baseRevision === 'number' ? body.baseRevision : undefined;
+
+      const saved = saveDraftWorkspace({
+        adminEmail: req.user?.email || 'admin',
+        name,
+        operations,
+        seoOverrides,
+        baseRevision,
+      });
+      res.json({ ok: true, workspace: saved });
+    }
+  );
+
+  app.delete(
+    '/api/studio/workspace',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const workspace = discardDraftWorkspace(req.user?.email || 'admin');
+      res.json({ ok: true, workspace });
+    }
+  );
+
+  app.post(
+    '/api/studio/publish/validate',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const published = getActivePublishedBundle();
+      const ws = getActiveDraftWorkspace(req.user?.email || 'admin');
+      const ops = Array.isArray(body.operations)
+        ? (body.operations as RuntimeEditOperation[])
+        : ws.operations;
+      const seo = Array.isArray(body.seoOverrides)
+        ? (body.seoOverrides as SeoOverrideConfig[])
+        : ws.seoOverrides;
+      const validation = validateOperationsForPublishing({
+        operations: ops,
+        seoOverrides: seo,
+        workspaceBaseRevision:
+          typeof body.baseRevision === 'number' ? body.baseRevision : ws.baseRevision,
+        activePublishedRevision: published.revision,
+        adminVerified: true,
+      });
+      res.json({ ok: true, validation });
+    }
+  );
+
+  app.post(
+    '/api/studio/publish',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const scope =
+        body.scope === 'page' || body.scope === 'selected' ? body.scope : 'all';
+      const result = executeUnifiedRuntimePublish({
+        adminEmail: req.user?.email || 'admin',
+        scope,
+        pagePath: typeof body.pagePath === 'string' ? body.pagePath : undefined,
+        selectedOperationIds: Array.isArray(body.selectedOperationIds)
+          ? body.selectedOperationIds.map(String)
+          : undefined,
+        explicitApproval: body.explicitApproval === true,
+        confirmVersionConflict: body.confirmVersionConflict === true,
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/publish/rollback',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const targetRevision =
+        typeof body.targetRevision === 'number' ? body.targetRevision : undefined;
+      const result = executeUnifiedRuntimeRollback({
+        adminEmail: req.user?.email || 'admin',
+        targetRevision,
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  // =========================================================================
+  // ADMIN-ONLY VERSION HISTORY, COMPARISON, BACKUPS, RECOVERY & AUDIT ROUTES
+  // =========================================================================
+  app.get(
+    '/api/studio/releases',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({
+        ok: true,
+        releases: listUnifiedReleases(),
+        activePublished: getActivePublishedBundle(),
+        buildMetrics: getProductionBuildMetrics(),
+      });
+    }
+  );
+
+  app.get(
+    '/api/studio/releases/revision/:rev',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const rev = Number(req.params.rev);
+      const bundle = getStoredRevisionBundle(rev);
+      if (!bundle) {
+        res.status(404).json({ ok: false, error: `Stored revision v${req.params.rev} not found.` });
+        return;
+      }
+      res.json({ ok: true, bundle });
+    }
+  );
+
+  app.get(
+    '/api/studio/releases/compare',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const revA = Number(req.query.revA);
+      const revB = Number(req.query.revB);
+      if (!Number.isInteger(revA) || !Number.isInteger(revB)) {
+        res.status(400).json({ ok: false, error: 'Both revA and revB integer revisions are required.' });
+        return;
+      }
+      const comparison = compareStoredRevisions(revA, revB);
+      if (!comparison.ok) {
+        res.status(comparison.status).json(comparison);
+        return;
+      }
+      res.json(comparison);
+    }
+  );
+
+  app.get(
+    '/api/studio/releases/:releaseId/download',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = buildAuthorizedBackupDownload(
+        String(req.params.releaseId || ''),
+        req.user?.email || 'admin'
+      );
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
+      res.setHeader('X-Backup-Checksum-Sha256', result.checksumSha256);
+      res.send(result.content);
+    }
+  );
+
+  app.post(
+    '/api/studio/releases/draft-from-revision',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const targetRevision = Number(body.targetRevision);
+      if (!Number.isInteger(targetRevision) || targetRevision < 0) {
+        res.status(400).json({ ok: false, error: 'Valid targetRevision integer is required.' });
+        return;
+      }
+      const result = createDraftFromRevision({
+        targetRevision,
+        adminEmail: req.user?.email || 'admin',
+        draftName: typeof body.draftName === 'string' ? body.draftName : undefined,
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/releases/selective-recovery',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const targetRevision = Number(body.targetRevision);
+      const allowedScopes: SelectiveRecoveryScope[] = [
+        'page',
+        'section',
+        'component',
+        'global_design',
+        'header',
+        'footer',
+        'navigation',
+        'property',
+        'source_file',
+      ];
+      if (
+        !Number.isInteger(targetRevision) ||
+        targetRevision < 0 ||
+        !allowedScopes.includes(body.scope as SelectiveRecoveryScope)
+      ) {
+        res.status(400).json({ ok: false, error: 'Valid targetRevision and recovery scope are required.' });
+        return;
+      }
+      const result = executeSelectiveRecovery({
+        targetRevision,
+        scope: body.scope as SelectiveRecoveryScope,
+        pagePath: typeof body.pagePath === 'string' ? body.pagePath : undefined,
+        targetId: typeof body.targetId === 'string' ? body.targetId : undefined,
+        propertyName: typeof body.propertyName === 'string' ? body.propertyName : undefined,
+        applyMode: body.applyMode === 'publish_direct' ? 'publish_direct' : 'draft',
+        explicitApproval: body.explicitApproval === true,
+        adminEmail: req.user?.email || 'admin',
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/releases/source-rollback',
+    requireAdminAuth,
+    rateLimit(10),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const releaseId = typeof body.releaseId === 'string' ? body.releaseId.trim() : '';
+      if (!releaseId) {
+        res.status(400).json({ ok: false, error: 'releaseId is required for source-code rollback.' });
+        return;
+      }
+      const result = rollbackSourceCodeFromVerifiedArtifact({
+        releaseId,
+        adminEmail: req.user?.email || 'admin',
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/studio/backups',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, ...getBackupStorageSummary() });
+    }
+  );
+
+  app.post(
+    '/api/studio/backups/manual',
+    requireAdminAuth,
+    rateLimit(15),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const active = getActivePublishedBundle();
+      const backup = createVerifiedBackupSnapshot({
+        bundle: active,
+        kind: 'manual',
+        createdBy: req.user?.email || 'admin',
+        note: typeof body.note === 'string' && body.note.trim() ? body.note : 'Manual administrator snapshot',
+        protectedSnapshot: body.protectedSnapshot !== false,
+      });
+      res.json({ ok: true, backup });
+    }
+  );
+
+  app.post(
+    '/api/studio/backups/:backupId/verify',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const resCheck = verifyBackupIntegrity(String(req.params.backupId || ''));
+      res.status(resCheck.ok ? 200 : 404).json(resCheck);
+    }
+  );
+
+  app.patch(
+    '/api/studio/backups/:backupId/protect',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const updated = toggleBackupProtection(
+        String(req.params.backupId || ''),
+        Boolean(body.protectedSnapshot),
+        req.user?.email || 'admin'
+      );
+      if (!updated) {
+        res.status(404).json({ ok: false, error: 'Backup not found.' });
+        return;
+      }
+      res.json({ ok: true, backup: updated });
+    }
+  );
+
+  app.put(
+    '/api/studio/backups/policy',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const policy = updateBackupRetentionPolicy(
+        {
+          maxRetainedReleases:
+            typeof body.maxRetainedReleases === 'number' ? body.maxRetainedReleases : undefined,
+          maxStorageMb: typeof body.maxStorageMb === 'number' ? body.maxStorageMb : undefined,
+          scheduledCleanupEnabled:
+            typeof body.scheduledCleanupEnabled === 'boolean'
+              ? body.scheduledCleanupEnabled
+              : undefined,
+          externalBackupNote:
+            typeof body.externalBackupNote === 'string' ? body.externalBackupNote : undefined,
+        },
+        req.user?.email || 'admin'
+      );
+      res.json({ ok: true, policy });
+    }
+  );
+
+  app.post(
+    '/api/studio/backups/cleanup',
+    requireAdminAuth,
+    rateLimit(10),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = runSafeBackupCleanup(req.user?.email || 'admin');
+      res.json({ ok: true, ...result });
+    }
+  );
+
+  app.post(
+    '/api/studio/recovery/test-staging',
+    requireAdminAuth,
+    rateLimit(10),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = runControlledStagingFailureRecoveryTest(req.user?.email || 'admin');
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/studio/audit',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const limit = Number(req.query.limit) || 100;
+      res.json({ ok: true, entries: getAuditHistory(limit) });
+    }
+  );
+
+  // =========================================================================
+  // ADMIN-ONLY STUDIO GOVERNANCE, AI USAGE CONTROLS & SOURCE WORKSPACE ROUTES
+  // =========================================================================
+  app.get(
+    '/api/studio/governance',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({
+        ok: true,
+        settings: getStudioGovernanceSettings(),
+        buildMetrics: getProductionBuildMetrics(),
+      });
+    }
+  );
+
+  app.put(
+    '/api/studio/governance',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const updated = updateStudioGovernanceSettings(body, req.user?.email || 'admin');
+      res.json({ ok: true, settings: updated });
+    }
+  );
+
+  app.get(
+    '/api/studio/ai-usage',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, ...getAiUsageDashboardSummary() });
+    }
+  );
+
+  app.put(
+    '/api/studio/ai-usage/limits',
+    requireAdminAuth,
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const limits = updateAiUsageLimits(body, req.user?.email || 'admin');
+      res.json({ ok: true, limits });
+    }
+  );
+
+  app.get(
+    '/api/studio/source-workspace',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      res.json({
+        ok: true,
+        workspace: getSourceWorkspaceState(req.user?.email || 'admin'),
+        buildMetrics: getProductionBuildMetrics(),
+      });
+    }
+  );
+
+  app.get(
+    '/api/studio/source-workspace/files',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, files: listEditableSourceFiles() });
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/patch',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const filePath = typeof body.filePath === 'string' ? body.filePath : '';
+      const proposedContent = typeof body.proposedContent === 'string' ? body.proposedContent : '';
+      const summary = typeof body.summary === 'string' ? body.summary : '';
+      const result = stageSourceWorkspacePatch({
+        filePath,
+        proposedContent,
+        summary,
+        adminEmail: req.user?.email || 'admin',
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/history',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const action = body.action === 'redo' ? 'redo' : 'undo';
+      const result = undoRedoSourcePatch({ action, adminEmail: req.user?.email || 'admin' });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/publish',
+    requireAdminAuth,
+    rateLimit(5),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const result = await publishSourceWorkspaceWithCombinedBuild({
+        adminEmail: req.user?.email || 'admin',
+        explicitApproval: body.explicitApproval === true,
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
   // Unknown API route returns JSON 404
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
+
+  const isWrapConceptLpPath = (reqPath: string) =>
+    reqPath.replace(/\/+$/, '') === '/lp/wrap-design-concept';
+
+  const applyWrapConceptLpHead = (html: string): string => {
+    let out = html.replace(
+      /<title>[\s\S]*?<\/title>/i,
+      '<title>Free Wrap Concept Design — 48hr Turnaround | ReachWick</title>'
+    );
+    if (/<meta\s+name=["']robots["'][^>]*>/i.test(out)) {
+      out = out.replace(
+        /<meta\s+name=["']robots["'][^>]*>/i,
+        '<meta name="robots" content="noindex, follow" />'
+      );
+    } else {
+      out = out.replace(
+        /<\/head>/i,
+        '    <meta name="robots" content="noindex, follow" />\n  </head>'
+      );
+    }
+    return out;
+  };
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -2877,12 +4691,29 @@ async function startServer(): Promise<void> {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get(['/lp/wrap-design-concept', '/lp/wrap-design-concept/'], async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const rawHtml = fs.readFileSync(path.resolve(ROOT_DIR, 'index.html'), 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, applyWrapConceptLpHead(rawHtml));
+        res.setHeader('X-Robots-Tag', 'noindex, follow');
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(ROOT_DIR, 'dist');
+    const distIndexPath = path.join(distDir, 'index.html');
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', (req: Request, res: Response) => {
+      if (isWrapConceptLpPath(req.path) && fs.existsSync(distIndexPath)) {
+        const rawHtml = fs.readFileSync(distIndexPath, 'utf-8');
+        res.setHeader('X-Robots-Tag', 'noindex, follow');
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(applyWrapConceptLpHead(rawHtml));
+        return;
+      }
+      res.sendFile(distIndexPath);
     });
   }
 

@@ -289,6 +289,78 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAiIntegration(data) {
+      return data.keys().hasAll([
+          'provider', 'name', 'enabled', 'baseUrl', 'defaultModel', 'availableModels',
+          'connectionStatus', 'lastTestedAt', 'lastError', 'lastErrorCategory',
+          'hasApiKey', 'keySource', 'keyHint', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'provider', 'name', 'enabled', 'baseUrl', 'defaultModel', 'availableModels',
+          'connectionStatus', 'lastTestedAt', 'lastError', 'lastErrorCategory',
+          'hasApiKey', 'keySource', 'keyHint', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.provider in ['gemini', 'openai', 'anthropic', 'deepseek', 'openrouter', 'groq', 'custom']
+        && isValidString(data.name, 1, 80)
+        && data.enabled is bool
+        && isValidString(data.baseUrl, 0, 500)
+        && isValidString(data.defaultModel, 0, 140)
+        && isValidStringList(data.availableModels, 120)
+        && data.connectionStatus in ['untested', 'connected', 'error']
+        && isValidString(data.lastTestedAt, 0, 64)
+        && isValidString(data.lastError, 0, 500)
+        && isValidString(data.lastErrorCategory, 0, 40)
+        && data.hasApiKey is bool
+        && data.keySource in ['stored', 'env', 'none']
+        && isValidString(data.keyHint, 0, 32)
+        && isValidString(data.updatedByUid, 1, 128)
+        && isValidString(data.updatedByEmail, 3, 200)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublishedRuntime(data) {
+      return data.keys().hasAll([
+          'schemaVersion', 'revision', 'releaseId', 'publishedAt', 'etag',
+          'operationsJson', 'seoOverridesJson', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schemaVersion', 'revision', 'releaseId', 'publishedAt', 'etag',
+          'operationsJson', 'seoOverridesJson', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.schemaVersion is int && data.schemaVersion == 1
+        && data.revision is int && data.revision >= 0
+        && isValidString(data.releaseId, 1, 120)
+        && isValidString(data.publishedAt, 0, 64)
+        && isValidString(data.etag, 0, 120)
+        && isValidString(data.operationsJson, 2, 200000)
+        && isValidString(data.seoOverridesJson, 2, 32000)
+        && isValidString(data.updatedByUid, 1, 128)
+        && isValidString(data.updatedByEmail, 3, 200)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudioPublishingRecord(data) {
+      return data.keys().hasAll([
+          'releaseId', 'revision', 'previousRevision', 'workspaceId', 'modificationSummary',
+          'modifiedPages', 'status', 'buildCount', 'publishedByUid', 'publishedByEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'releaseId', 'revision', 'previousRevision', 'workspaceId', 'modificationSummary',
+          'modifiedPages', 'status', 'buildCount', 'publishedByUid', 'publishedByEmail', 'createdAt'
+        ])
+        && isValidString(data.releaseId, 1, 100)
+        && data.revision is int && data.revision >= 0
+        && data.previousRevision is int && data.previousRevision >= 0
+        && isValidString(data.workspaceId, 1, 100)
+        && isValidString(data.modificationSummary, 0, 600)
+        && isValidStringList(data.modifiedPages, 30)
+        && data.status in ['published', 'rolled_back', 'failed']
+        && data.buildCount is int && data.buildCount >= 0
+        && isValidString(data.publishedByUid, 1, 128)
+        && isValidString(data.publishedByEmail, 3, 200)
+        && data.createdAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // /projects/{projectId}
     // ---------------------------------------------------------
@@ -718,6 +790,80 @@ service cloud.firestore {
         && isValidString(incoming().updatedByEmail, 3, 200)
         && incoming().updatedAt == request.time;
 
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /aiIntegrations/{integrationId} (Admin-Only Non-Secret Metadata)
+    // ---------------------------------------------------------
+    match /aiIntegrations/{integrationId} {
+      allow get: if isVerifiedUser() && isValidId(integrationId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(integrationId)
+        && isValidAiIntegration(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(integrationId)
+        && isValidAiIntegration(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'provider', 'name', 'enabled', 'baseUrl', 'defaultModel', 'availableModels',
+          'connectionStatus', 'lastTestedAt', 'lastError', 'lastErrorCategory',
+          'hasApiKey', 'keySource', 'keyHint', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(integrationId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /publishedRuntime/active (Public Validated Runtime Read, Admin Write)
+    // ---------------------------------------------------------
+    match /publishedRuntime/active {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isAdmin()
+        && isValidPublishedRuntime(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isAdmin()
+        && isValidPublishedRuntime(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion', 'revision', 'releaseId', 'publishedAt', 'etag',
+          'operationsJson', 'seoOverridesJson', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /studioPublishingRecords/{releaseId} (Immutable Admin Release Mirror)
+    // ---------------------------------------------------------
+    match /studioPublishingRecords/{releaseId} {
+      allow get: if isVerifiedUser() && isValidId(releaseId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isAdmin()
+        && isValidId(releaseId)
+        && isValidStudioPublishingRecord(incoming())
+        && incoming().releaseId == releaseId
+        && incoming().publishedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
       allow delete: if false;
     }
   }

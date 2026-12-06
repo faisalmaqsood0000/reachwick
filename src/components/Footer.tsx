@@ -98,7 +98,10 @@ export function Footer() {
   ].filter((item) => isSafeExternalUrl(item.href));
 
   return (
-    <footer className="relative bg-[#101114] text-white border-t border-white/10 overflow-hidden">
+    <footer
+      id="site-footer"
+      className="relative bg-[#101114] text-white border-t border-white/10 overflow-hidden"
+    >
       <div className="max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-12 py-16 lg:py-20">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-14 border-b border-white/10">
           {/* Brand Column */}

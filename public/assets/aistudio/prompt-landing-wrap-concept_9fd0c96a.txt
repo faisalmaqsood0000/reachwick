@@ -1,0 +1,60 @@
+Build a standalone, unlisted campaign landing page for ReachWick at /lp/wrap-design-concept, using
+the attached content-landing-wrap-concept.md as the exact source of copy and structure.
+
+CRITICAL DIFFERENCE FROM A NORMAL SITE PAGE: this page exists for one purpose — converting paid-ad
+and direct-outreach traffic into a lead for a single offer ("free first wrap concept"). It is not
+meant to be browsed, indexed, or linked from the main site navigation. Every instruction below
+follows from that.
+
+STRUCTURAL REQUIREMENTS:
+
+1. NO GLOBAL NAVIGATION. Do not include the main site's header menu (Services/Solutions/Case
+   Studies/Industries/Company). Logo only, optionally linking to the homepage — no other nav links.
+   This is intentional: a conversion-focused landing page should not offer ways to leave before
+   converting.
+
+2. SINGLE CTA, REPEATED, NOT MULTIPLE OFFERS. The only action on this page is the lead form
+   submission. Do not add secondary CTAs (e.g. "Learn more about our other services," "View our
+   work") — those belong on the main site, not here.
+
+3. CTA BUTTON TEXT: "Get Your Free Concept →" — not "Send a Vehicle" or any wording implying the
+   form itself submits vehicle details (it doesn't — see form fields below).
+
+4. EXPECTATION-SETTING LINE is mandatory directly under the CTA button, exactly as written in the
+   content file. Do not omit it — it prevents a specific, previously-identified confusion about
+   when the 48-hour clock starts.
+
+5. LEAD FORM FIELDS: Name, Business name, Phone/WhatsApp, Email — exactly these four, no more. Do
+   not add vehicle make/model/colour fields to this form.
+
+6. PROOF LINE: only include if the content file's placeholder has been filled in with a real
+   figure or testimonial. If it's still a placeholder, omit the section entirely — do not generate
+   a plausible-sounding statistic to fill the gap.
+
+7. NOINDEX: add `<meta name="robots" content="noindex, follow">` in the page head — this page must
+   not compete with or duplicate the real organic service page's SEO value.
+
+8. MINIMAL FOOTER ONLY: logo, one short line, and a required Privacy Policy link (the form collects
+   personal data — this link is not optional). Do not include the full site footer (service links,
+   social icons, multi-column layout).
+
+DESIGN SYSTEM
+Match the existing ReachWick brand (color tokens, typography, button styles) but this page's
+LAYOUT should be deliberately simpler/shorter than a normal site page — one to two scrolls total.
+See the attached design-guide-landing-wrap-concept.md for specifics.
+
+IMAGE
+Use a real photo if supplied; otherwise use a clearly-labelled flat illustration in the same style
+as the main site's "Concept" treatment ("Concept visualisation, not a client project"). Never an
+unlabelled photorealistic AI-generated image, and never another real company's actual wrap/vehicle
+branding without confirmed permission — both have been specifically flagged as credibility risks
+in this project already.
+
+TECHNICAL
+- Fully responsive, mobile-first (most paid social traffic lands on mobile).
+- Fast-loading — this page should have close to zero unnecessary scripts/assets, since ad-traffic
+  bounce rate is highly sensitive to load time.
+- Form must be keyboard-accessible with visible focus states.
+
+Do not add sections, links, or copy not present in the content file. This page's entire value is
+in being short and singular in purpose — resist the instinct to make it more "complete."

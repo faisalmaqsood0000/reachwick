@@ -125,6 +125,7 @@ export function Navbar() {
 
       {/* Main Sticky Header */}
       <header
+        id="site-navbar"
         ref={navRef}
         className={`sticky top-0 z-50 w-full transition-[padding] duration-200 ${
           scrolled ? 'pt-3 px-3 sm:px-6 lg:px-10' : 'pt-0 px-0'

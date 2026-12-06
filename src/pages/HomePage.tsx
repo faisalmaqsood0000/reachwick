@@ -175,6 +175,7 @@ export function HomePage() {
     <div className="w-full overflow-x-hidden">
       {/* 1. HERO SECTION */}
       <section
+        id="hero-section"
         className="relative min-h-[84vh] w-full bg-[#101114] text-white overflow-hidden flex items-center border-b border-white/10"
         style={{ contain: 'layout paint' }}
       >
@@ -259,7 +260,10 @@ export function HomePage() {
       </section>
 
       {/* 2. CAPABILITY-LED CREDIBILITY STRIP */}
-      <section className="w-full bg-white dark:bg-[#0D0F15] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="credibility-strip-section"
+        className="w-full bg-white dark:bg-[#0D0F15] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10 py-6 flex flex-wrap items-center justify-between gap-6">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#5C626B] dark:text-white/60">
             <MapPin className="w-4 h-4 text-[#FF1935] shrink-0" />
@@ -278,7 +282,10 @@ export function HomePage() {
       </section>
 
       {/* 3. FEATURED SERVICE SPOTLIGHT: VEHICLE WRAP & FLEET DESIGN */}
-      <section className="w-full py-20 lg:py-24 bg-white dark:bg-[#0B0D12] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="featured-wrap-section"
+        className="w-full py-20 lg:py-24 bg-white dark:bg-[#0B0D12] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 xl:gap-14 items-center">
             <div className="lg:col-span-5 space-y-6">
@@ -342,7 +349,10 @@ export function HomePage() {
       </section>
 
       {/* 3. CORE CAPABILITIES (7 SERVICES + FLEXIBLE GROWTH PLANS) */}
-      <section className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="services-section"
+        className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10">
           <Reveal>
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
@@ -552,7 +562,10 @@ export function HomePage() {
       </section>
 
       {/* 4. FEATURED AI SOLUTIONS + INTERACTIVE WORKFLOW DIAGRAM */}
-      <section className="w-full py-20 lg:py-24 bg-white dark:bg-[#0B0D12] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="ai-solutions-section"
+        className="w-full py-20 lg:py-24 bg-white dark:bg-[#0B0D12] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10 space-y-12">
           <Reveal>
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -683,7 +696,10 @@ export function HomePage() {
       </section>
 
       {/* 5. FEATURED WORK */}
-      <section className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="featured-work-section"
+        className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10">
           <Reveal>
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
@@ -785,7 +801,10 @@ export function HomePage() {
       </section>
 
       {/* 6. HOW WE WORK (5 STAGES) */}
-      <section className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="how-we-work-section"
+        className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10">
           <Reveal>
             <div className="max-w-3xl mb-12">
@@ -847,7 +866,10 @@ export function HomePage() {
       </section>
 
       {/* 8. INDUSTRIES (8 SECTORS) */}
-      <section className="w-full py-20 lg:py-24 bg-white dark:bg-[#0B0D12] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="industries-section"
+        className="w-full py-20 lg:py-24 bg-white dark:bg-[#0B0D12] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10 space-y-16">
           <div>
             <Reveal>
@@ -1009,7 +1031,10 @@ export function HomePage() {
       </section>
 
       {/* 11. LATEST INSIGHTS */}
-      <section className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10">
+      <section
+        id="insights-section"
+        className="w-full py-20 lg:py-24 bg-[#F6F6F4] dark:bg-[#0A0C11] border-b border-[#E4E5E7] dark:border-white/10"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10">
           <Reveal>
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
@@ -1070,7 +1095,10 @@ export function HomePage() {
       </section>
 
       {/* 12. FINAL CONVERSION BAND */}
-      <section className="w-full py-20 lg:py-24 bg-[#101114] text-white">
+      <section
+        id="final-cta-section"
+        className="w-full py-20 lg:py-24 bg-[#101114] text-white"
+      >
         <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-8 lg:px-10">
           <Reveal>
             <div className="max-w-3xl">

@@ -408,6 +408,107 @@
         "updatedByEmail",
         "updatedAt"
       ]
+    },
+    "AiIntegrationConfig": {
+      "title": "AiIntegrationConfig",
+      "description": "Admin-only non-secret AI provider configuration metadata (encrypted API keys remain strictly server-side and are never stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "enum": ["gemini", "openai", "anthropic", "deepseek", "openrouter", "groq", "custom"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "baseUrl": { "type": "string", "maxLength": 500 },
+        "defaultModel": { "type": "string", "maxLength": 140 },
+        "availableModels": { "type": "array", "description": "Up to 120 discovered model IDs" },
+        "connectionStatus": { "type": "string", "enum": ["untested", "connected", "error"] },
+        "lastTestedAt": { "type": "string", "maxLength": 64 },
+        "lastError": { "type": "string", "maxLength": 500 },
+        "lastErrorCategory": { "type": "string", "maxLength": 40 },
+        "hasApiKey": { "type": "boolean" },
+        "keySource": { "type": "string", "enum": ["stored", "env", "none"] },
+        "keyHint": { "type": "string", "maxLength": 32 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "provider",
+        "name",
+        "enabled",
+        "baseUrl",
+        "defaultModel",
+        "availableModels",
+        "connectionStatus",
+        "lastTestedAt",
+        "lastError",
+        "lastErrorCategory",
+        "hasApiKey",
+        "keySource",
+        "keyHint",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    },
+    "PublishedRuntimeConfig": {
+      "title": "PublishedRuntimeConfig",
+      "description": "Publicly readable validated no-build runtime configuration snapshot published by an approved ReachWick admin.",
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "type": "number" },
+        "revision": { "type": "number" },
+        "releaseId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "etag": { "type": "string", "maxLength": 120 },
+        "operationsJson": { "type": "string", "minLength": 2, "maxLength": 200000 },
+        "seoOverridesJson": { "type": "string", "minLength": 2, "maxLength": 32000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "schemaVersion",
+        "revision",
+        "releaseId",
+        "publishedAt",
+        "etag",
+        "operationsJson",
+        "seoOverridesJson",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    },
+    "StudioPublishingRecord": {
+      "title": "StudioPublishingRecord",
+      "description": "Immutable admin-only audit mirror of a published or rolled-back AI Website Studio release.",
+      "type": "object",
+      "properties": {
+        "releaseId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "revision": { "type": "number" },
+        "previousRevision": { "type": "number" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "modificationSummary": { "type": "string", "maxLength": 600 },
+        "modifiedPages": { "type": "array", "description": "Up to 30 modified page route paths" },
+        "status": { "type": "string", "enum": ["published", "rolled_back", "failed"] },
+        "buildCount": { "type": "number" },
+        "publishedByUid": { "type": "string", "maxLength": 128 },
+        "publishedByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "releaseId",
+        "revision",
+        "previousRevision",
+        "workspaceId",
+        "modificationSummary",
+        "modifiedPages",
+        "status",
+        "buildCount",
+        "publishedByUid",
+        "publishedByEmail",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -462,6 +563,18 @@
     "/siteSettings/privateIntegrations": {
       "schema": { "$ref": "#/entities/SiteSettingsPrivate" },
       "description": "Admin-only Google Meet/Zoom URLs, reminder rules, and Gemini model configuration."
+    },
+    "/aiIntegrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/AiIntegrationConfig" },
+      "description": "Admin-only non-secret AI provider configuration metadata; API keys are encrypted strictly on the backend server."
+    },
+    "/publishedRuntime/active": {
+      "schema": { "$ref": "#/entities/PublishedRuntimeConfig" },
+      "description": "Publicly readable active no-build runtime configuration mirror; writable only by approved ReachWick admins."
+    },
+    "/studioPublishingRecords/{releaseId}": {
+      "schema": { "$ref": "#/entities/StudioPublishingRecord" },
+      "description": "Immutable admin-only release history records for AI Website Studio publications and rollbacks."
     }
   }
 }

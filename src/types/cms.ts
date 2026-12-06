@@ -290,4 +290,174 @@ export interface SiteSettingsPrivate {
   updatedAt?: Timestamp | string | null;
 }
 
+export type AiIntegrationProvider =
+  | 'gemini'
+  | 'openai'
+  | 'anthropic'
+  | 'deepseek'
+  | 'openrouter'
+  | 'groq'
+  | 'mistral'
+  | 'ollama'
+  | 'custom';
+
+export type AiAuthMethod = 'api_key' | 'oauth_account' | 'server_endpoint';
+
+export type AiBillingMethod =
+  | 'api_key'
+  | 'chatgpt_subscription'
+  | 'google_cloud_oauth'
+  | 'claude_linked_org'
+  | 'openrouter_oauth_key'
+  | 'self_hosted'
+  | 'identity_only';
+
+export type AiTokenStatus =
+  | 'valid'
+  | 'expiring_soon'
+  | 'expired'
+  | 'non_expiring'
+  | 'not_applicable';
+
+export type AiOAuthFlowMode =
+  | 'identity'
+  | 'plan_usage'
+  | 'generative_language'
+  | 'vertex_ai'
+  | 'linked_billing'
+  | 'pkce_key'
+  | '';
+
+export type AiIntegrationStatus = 'untested' | 'connected' | 'error' | 'disconnected';
+
+export type AiIntegrationErrorCategory =
+  | ''
+  | 'invalid_api_key'
+  | 'insufficient_permissions'
+  | 'quota_exceeded'
+  | 'model_unavailable'
+  | 'invalid_endpoint'
+  | 'network_error'
+  | 'provider_error'
+  | 'token_expired'
+  | 'subscription_ineligible'
+  | 'billing_approval_required';
+
+export interface ProviderCatalogItem {
+  id: AiIntegrationProvider;
+  label: string;
+  description: string;
+  defaultBaseUrl: string;
+  requiresCustomBaseUrl: boolean;
+  supportsCustomBaseUrl: boolean;
+  supportsModelDiscovery: boolean;
+  supportsAccountAuth: boolean;
+  supportsApiKeyAuth: boolean;
+  supportsServerEndpointAuth?: boolean;
+  accountAuthLabel?: string;
+  accountAuthDocsUrl?: string;
+  accountAuthSummary?: string;
+  suggestedDefaultModel: string;
+  envKeyName?: string;
+}
+
+export interface OAuthProviderReadiness {
+  provider: 'openai' | 'gemini' | 'anthropic' | 'openrouter';
+  supported: boolean;
+  configured: boolean;
+  requiresAppRegistration: boolean;
+  planUsageEligible?: boolean;
+  callbackUrl: string;
+  docsUrl: string;
+  missingEnvVars: string[];
+  setupRequirements: string[];
+  notes: string;
+}
+
+export interface ConnectedAccountInfo {
+  label: string;
+  email: string;
+  accountId: string;
+  organizationName: string;
+  planTier: string;
+}
+
+export interface SubscriptionAllowanceInfo {
+  status: 'available' | 'limited' | 'exhausted' | 'unavailable';
+  summary: string;
+  remainingCredits: number | null;
+  limitCredits: number | null;
+  usedCredits: number | null;
+  resetsAt: string;
+}
+
+export type IntelligenceLevel = 'basic' | 'medium' | 'advanced' | 'max';
+
+export interface ModelCapabilityInfo {
+  id: string;
+  reasoning: boolean;
+  coding: boolean;
+  vision: boolean;
+  streaming: boolean;
+  toolCalling?: boolean;
+  structuredOutput?: boolean;
+  freeTier?: boolean;
+}
+
+export interface StudioChatAttachment {
+  id: string;
+  kind: 'image' | 'screenshot' | 'document';
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** Base64 data URL (images/screenshots) or UTF-8 text content (documents) */
+  data: string;
+}
+
+export interface StudioPreferences {
+  integrationId: string;
+  model: string;
+  intelligenceLevel: IntelligenceLevel;
+  updatedAt: string;
+}
+
+export interface AiIntegrationRecord {
+  id: string;
+  provider: AiIntegrationProvider;
+  name: string;
+  authMethod: AiAuthMethod;
+  oauthMode: AiOAuthFlowMode;
+  isDefault: boolean;
+  enabled: boolean;
+  baseUrl: string;
+  timeoutMs?: number;
+  gcpProjectId?: string;
+  gcpLocation?: string;
+  anthropicUserProfileId?: string;
+  defaultModel: string;
+  availableModels: string[];
+  modelCapabilities?: ModelCapabilityInfo[];
+  connectionStatus: AiIntegrationStatus;
+  lastTestedAt: string;
+  lastLatencyMs: number | null;
+  lastError: string;
+  lastErrorCategory: AiIntegrationErrorCategory;
+  hasApiKey: boolean;
+  hasOAuthTokens: boolean;
+  hasRefreshToken: boolean;
+  keySource: 'stored' | 'env' | 'oauth' | 'endpoint' | 'none';
+  keyHint: string;
+  connectedAccount: ConnectedAccountInfo | null;
+  billingMethod: AiBillingMethod;
+  billingMethodLabel: string;
+  subscriptionAllowance: SubscriptionAllowanceInfo | null;
+  grantedPermissions: string[];
+  tokenStatus: AiTokenStatus;
+  tokenExpiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+
+
 
