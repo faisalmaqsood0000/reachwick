@@ -1,0 +1,1406 @@
+Bilkul — main tumhare liye **ReachWick** ka complete **page structure + content direction + har page ka AI Studio prompt + image generation guide** de raha hoon, taake tum Google AI Studio mein isko use karke content, layout aur visuals build kar sako.
+
+**Important disclosure:** maine yeh structure aur copy **tumhari pehli discussions, ReachWick ki positioning, aur DigiAdverse-style inspiration** ko base bana kar propose ki hai. Yeh **final brand-approved company copy nahi** hai — tum isme services, claims, pricing aur case studies apni actual business reality ke mutabiq verify kar lena.
+
+---
+
+# 1) ReachWick Positioning Summary
+
+## Brand role
+**ReachWick** = UK-based growth-focused digital agency for:
+- small & medium businesses
+- tradespeople
+- local service businesses
+- wrap shops / vehicle branding businesses
+- businesses that need design + website + visibility + leads
+
+## Core promise
+**“We help businesses look better, convert better, and grow better.”**
+
+## Main service pillars
+1. **Design & Branding**
+2. **Vehicle Wrap Design**
+3. **Web & Software**
+4. **Marketing & Advertising**
+5. **SEO & Local Growth**
+6. **Growth Plans / Retainers**
+
+---
+
+# 2) Recommended Website Structure
+
+Yeh meri recommended pro structure hai:
+
+1. **Home**
+2. **Services**
+3. **Design & Branding**
+4. **Vehicle Wrap Design**
+5. **Web & Software**
+6. **Marketing & Advertising**
+7. **SEO & Local Growth**
+8. **Growth Plans / Pricing**
+9. **Work / Case Studies**
+10. **Single Case Study**
+11. **Industries**
+12. **About**
+13. **Contact**
+14. **Insights / Blog** *(optional but strongly recommended)*
+15. **FAQ** *(optional but useful)*
+16. **Thank You page** *(for form submissions)*
+
+---
+
+# 3) Minimal & Modern Theme Instruction for AI Studio
+
+Yeh tum AI Studio mein **master design instruction** ke taur par de sakte ho.
+
+## Master Theme Prompt
+```text
+Design a premium, minimal, modern, conversion-focused website for ReachWick, a UK-based digital agency serving small and medium businesses, tradespeople, local brands, and vehicle wrap companies.
+
+Style direction:
+- clean, elegant, modern, professional
+- minimal but not empty
+- premium white/light base with controlled dark contrast
+- strong typography hierarchy
+- editorial layout feel
+- balanced whitespace
+- subtle depth, soft shadows, refined borders
+- modern rounded corners
+- grid-based composition
+- highly readable content blocks
+- clear conversion-focused CTA placement
+- polished but not over-designed
+
+Color direction:
+- Primary: Carbon Black #101114
+- Accent: Racing Red #FF1935
+- Base: White / Off-white
+- Support neutrals: light grey, warm grey, soft charcoal
+
+Typography direction:
+- modern sans-serif
+- bold, confident headings
+- clean readable body text
+- avoid overly decorative fonts
+
+UI direction:
+- premium navigation
+- elegant cards
+- subtle hover states
+- modern buttons
+- sticky header
+- clear section separation
+- icon use should be minimal and refined
+
+Do not use:
+- generic AI agency template look
+- too many gradients
+- loud futuristic neon visuals
+- excessive all-caps eyebrow labels everywhere
+- cluttered layouts
+- overly rounded childish UI
+- stock-looking generic sections
+- dark-only theme across the whole website
+
+The website should feel trustworthy, commercially sharp, modern, and suitable for UK business clients.
+```
+
+---
+
+# 4) Global Content Tone Instruction
+
+## Tone Prompt
+```text
+Write website copy for ReachWick in clear, polished UK English.
+
+Tone:
+- confident
+- modern
+- trustworthy
+- commercially smart
+- simple to understand
+- helpful, not pushy
+- professional, but not corporate-boring
+
+Target audience:
+- UK small business owners
+- tradespeople
+- wrap shops
+- service businesses
+- business owners who are not highly technical
+
+Writing rules:
+- avoid fluff
+- avoid buzzword-heavy AI-style wording
+- use concise and meaningful headings
+- explain benefits clearly
+- focus on business outcomes
+- keep copy conversion-focused
+- make it sound human and premium
+```
+
+---
+
+# 5) Full Page-by-Page Structure + Content Direction + Prompts
+
+---
+
+## PAGE 1 — HOME
+
+## Goal
+Brand introduction + trust + services + proof + conversion.
+
+## Suggested sections
+1. Header / navigation
+2. Hero
+3. Trusted positioning / proof strip
+4. Core services overview
+5. Featured case studies
+6. Why ReachWick
+7. Industries served
+8. Process / how we work
+9. Testimonials
+10. CTA block
+11. Footer
+
+## Homepage content structure
+
+### Hero
+**Heading:**  
+**Digital design, websites and growth systems for ambitious UK businesses**
+
+**Subheading:**  
+ReachWick helps businesses build sharper brands, better websites and stronger lead-generating digital experiences — with a specialist edge in vehicle wrap design and business growth.
+
+**Primary CTA:** Book a Call  
+**Secondary CTA:** View Our Work
+
+### Proof strip
+- UK-focused agency
+- White-label friendly
+- Strategy + design + execution
+- Built for real business growth
+
+### Services intro
+**Section heading:**  
+**What we help businesses do**
+
+Cards:
+- Build a stronger brand
+- Launch better websites
+- Improve local visibility
+- Generate more leads
+- Create standout vehicle wraps
+- Stay supported with ongoing growth retainers
+
+### Featured work
+**Heading:**  
+**Selected work that shows what good design can do**
+
+Include 3–6 project highlights.
+
+### Why ReachWick
+**Heading:**  
+**A practical growth partner — not just another design agency**
+
+Points:
+- commercial thinking
+- design that converts
+- UK business understanding
+- clear process
+- long-term support
+
+### Industries
+- Trades & services
+- Vehicle wrap & signage
+- Real estate
+- Healthcare
+- Local businesses
+- Education / professional services
+
+### Process
+1. Discover
+2. Plan
+3. Design
+4. Build
+5. Refine
+6. Grow
+
+### CTA block
+**Heading:**  
+**Ready to make your business look sharper and perform better?**
+
+**Text:**  
+Let’s talk about your next website, design project or growth plan.
+
+---
+
+## Home Page Prompt for AI Studio
+```text
+Create the full homepage content and structure for ReachWick, a UK-based digital agency.
+
+Business focus:
+- branding and design
+- vehicle wrap design
+- web and software
+- marketing and advertising
+- SEO and local growth
+- growth retainers
+
+Audience:
+- UK small and medium businesses
+- tradespeople
+- wrap shops
+- local service businesses
+
+Requirements:
+- modern, premium, minimal
+- strong homepage narrative
+- concise but persuasive copy
+- clear CTA flow
+- include hero, service summary, case studies preview, why choose us, industries, process, testimonials, and final CTA
+- use UK English
+- make it sound professional, commercial and human
+- avoid generic filler
+```
+
+---
+
+## PAGE 2 — SERVICES OVERVIEW
+
+## Goal
+Show all service categories clearly and guide visitors into detailed service pages.
+
+## Sections
+1. Hero
+2. Services grid
+3. How services connect
+4. Results / benefits
+5. Process
+6. CTA
+
+## Suggested hero copy
+**Heading:**  
+**Services built to help businesses grow with clarity**
+
+**Text:**  
+From brand identity and vehicle wrap design to websites, SEO and long-term support, ReachWick delivers the design and digital systems businesses need to grow properly.
+
+## Services list
+- Design & Branding
+- Vehicle Wrap Design
+- Web & Software
+- Marketing & Advertising
+- SEO & Local Growth
+- Growth Plans / Retainers
+
+---
+
+## Services Page Prompt
+```text
+Write the full Services overview page for ReachWick.
+
+Include:
+- a hero section
+- an introduction to ReachWick’s service philosophy
+- separate summary blocks for:
+  1. Design & Branding
+  2. Vehicle Wrap Design
+  3. Web & Software
+  4. Marketing & Advertising
+  5. SEO & Local Growth
+  6. Growth Plans / Retainers
+- include benefits, use cases, and CTA prompts
+- keep the tone premium, clear, and business-focused
+- use UK English
+```
+
+---
+
+## PAGE 3 — DESIGN & BRANDING
+
+## Goal
+Sell identity, branding systems, design packages.
+
+## Sections
+1. Hero
+2. What’s included
+3. Who it’s for
+4. Benefits
+5. Process
+6. Related work
+7. CTA
+
+## Hero copy
+**Heading:**  
+**Brand design that helps your business look established and trusted**
+
+**Text:**  
+We create clear, professional brand systems that help businesses stand out, stay consistent and make a stronger first impression across every touchpoint.
+
+## What’s included
+- logo design
+- visual identity
+- colour system
+- typography direction
+- brand guidelines
+- social / print assets
+
+---
+
+## Design & Branding Prompt
+```text
+Write a dedicated service page for ReachWick’s Design & Branding service.
+
+Goals:
+- explain the value of good branding for UK businesses
+- show that ReachWick creates modern, commercially effective brand identities
+- highlight what is included
+- explain the process clearly
+- include a strong CTA
+
+Sections:
+- hero
+- service overview
+- what’s included
+- who it’s for
+- benefits
+- process
+- FAQs
+- final CTA
+```
+
+---
+
+## PAGE 4 — VEHICLE WRAP DESIGN
+
+## Goal
+Sell ReachWick’s specialist wrap design service.
+
+## Sections
+1. Hero
+2. Service overview
+3. Why wrap design matters
+4. What’s included
+5. Before/after project proof
+6. Who it’s for
+7. Process
+8. CTA
+
+## Hero copy
+**Heading:**  
+**Vehicle wrap design that turns every mile into brand exposure**
+
+**Text:**  
+We design bold, clean and commercially effective vehicle wraps that help wrap shops and business owners turn vans, cars and fleets into mobile marketing assets.
+
+## What’s included
+- layout concepts
+- wrap-ready design
+- branding placement
+- print-ready files
+- mockups / presentation visuals
+- optional white-label support for wrap shops
+
+---
+
+## Vehicle Wrap Design Prompt
+```text
+Write a high-converting service page for ReachWick’s Vehicle Wrap Design service.
+
+Context:
+ReachWick offers professional vehicle wrap design for businesses and wrap shops, including white-label support.
+
+Include:
+- hero
+- why vehicle wraps matter
+- what’s included
+- who this service is for
+- benefits for business owners and wrap shops
+- white-label angle
+- project examples section
+- process
+- FAQs
+- final CTA
+
+Tone:
+modern, commercial, premium, clear, practical
+Use UK English.
+```
+
+---
+
+## PAGE 5 — WEB & SOFTWARE
+
+## Goal
+Sell websites, landing pages, e-commerce, custom systems.
+
+## Sections
+1. Hero
+2. Service overview
+3. What we build
+4. Outcomes
+5. Process
+6. FAQs
+7. CTA
+
+## Hero copy
+**Heading:**  
+**Websites and digital systems built to support real business growth**
+
+**Text:**  
+We design and build websites, landing pages and practical digital systems that improve credibility, user experience and lead generation.
+
+## What we build
+- brochure websites
+- service websites
+- e-commerce sites
+- landing pages
+- booking flows
+- custom business dashboards / systems
+
+---
+
+## Web & Software Prompt
+```text
+Create a full service page for ReachWick’s Web & Software offering.
+
+Include:
+- hero
+- service positioning
+- website and software capabilities
+- what types of businesses it suits
+- benefits
+- process
+- FAQs
+- CTA
+
+Important:
+The copy should appeal to UK small business owners and not be overly technical.
+Focus on results, trust, usability and performance.
+```
+
+---
+
+## PAGE 6 — MARKETING & ADVERTISING
+
+## Goal
+Sell paid ads, lead generation, creative strategy.
+
+## Sections
+1. Hero
+2. Overview
+3. Channels / capabilities
+4. What makes campaigns work
+5. Who it’s for
+6. CTA
+
+## Hero copy
+**Heading:**  
+**Marketing campaigns designed to generate attention and action**
+
+**Text:**  
+ReachWick helps businesses run sharper campaigns with clearer messaging, stronger creative and a better path from click to enquiry.
+
+---
+
+## Marketing & Advertising Prompt
+```text
+Write the full service page for ReachWick’s Marketing & Advertising service.
+
+Include:
+- hero
+- overview
+- paid advertising support
+- landing page and creative connection
+- benefits
+- who it’s for
+- common mistakes businesses make
+- ReachWick’s approach
+- CTA
+
+Use a premium, professional and practical tone.
+```
+
+---
+
+## PAGE 7 — SEO & LOCAL GROWTH
+
+## Goal
+Sell visibility, maps/local, organic growth.
+
+## Sections
+1. Hero
+2. Overview
+3. On-page / local / technical / content
+4. Benefits
+5. Who it’s for
+6. CTA
+
+## Hero copy
+**Heading:**  
+**SEO and local growth support that helps the right people find you**
+
+**Text:**  
+We help businesses improve visibility through focused SEO, better site structure, local optimisation and content that supports long-term growth.
+
+---
+
+## SEO & Local Growth Prompt
+```text
+Write a service page for ReachWick’s SEO & Local Growth service.
+
+Include:
+- hero
+- service explanation
+- what is included
+- local SEO angle
+- benefits for small and medium businesses
+- process
+- FAQs
+- CTA
+
+Use plain but premium UK English.
+Avoid overpromising and avoid spammy SEO language.
+```
+
+---
+
+## PAGE 8 — GROWTH PLANS / PRICING
+
+## Goal
+Sell retainers and ongoing support.
+
+## Sections
+1. Hero
+2. Why retainers
+3. Package overview
+4. What each plan suits
+5. FAQs
+6. CTA
+
+## Suggested plan types
+- Starter Growth
+- Growth Partner
+- Ongoing Support / Custom
+
+## Hero copy
+**Heading:**  
+**Ongoing support for businesses that want consistent progress**
+
+**Text:**  
+For businesses that need more than one-off design work, ReachWick offers flexible growth support covering design, website updates, visibility improvements and ongoing digital refinement.
+
+---
+
+## Growth Plans Prompt
+```text
+Write a pricing / retainers page for ReachWick.
+
+Requirements:
+- present retainers as growth plans, not cheap packages
+- make the positioning premium but accessible
+- include 3 plan tiers
+- include what each plan is suitable for
+- explain ongoing support clearly
+- include FAQs and final CTA
+
+Use UK English and keep the tone commercially smart and trustworthy.
+```
+
+---
+
+## PAGE 9 — WORK / CASE STUDIES ARCHIVE
+
+## Goal
+Show projects in a structured, filterable way.
+
+## Sections
+1. Hero
+2. Intro
+3. Filters / categories
+4. Case study grid
+5. CTA
+
+## Hero copy
+**Heading:**  
+**Work that shows how strategy, design and execution come together**
+
+**Text:**  
+Explore selected ReachWick projects across branding, vehicle wrap design, websites and digital growth.
+
+## Suggested filters
+- All
+- Vehicle Wrap
+- Branding
+- Web Design
+- Web Development
+- Marketing
+- SEO
+- Local Business
+- White-label
+
+---
+
+## Work / Case Studies Prompt
+```text
+Write the content structure and intro copy for ReachWick’s Case Studies archive page.
+
+Include:
+- hero section
+- intro
+- suggested filtering categories
+- card content structure for each project
+- CTA strip at the bottom
+
+The page should feel editorial, premium and portfolio-led.
+```
+
+---
+
+## PAGE 10 — SINGLE CASE STUDY
+
+## Goal
+Turn one project into a sales asset.
+
+## Sections
+1. Hero image + title
+2. Quick project summary
+3. Client / sector / services / deliverables
+4. Challenge
+5. Approach
+6. Solution
+7. Results / outcomes
+8. Gallery
+9. Before / after
+10. Related projects
+11. CTA
+
+## Suggested section copy structure
+
+### Hero
+- Project title
+- Category
+- Short summary
+
+### Quick summary example
+**Project overview:**  
+A focused design and digital project created to improve brand presence, visual clarity and customer-facing impact.
+
+### Metadata
+- Client
+- Industry
+- Services
+- Project type
+- Deliverables
+
+### Challenge
+What the client needed.
+
+### Approach
+How ReachWick tackled it.
+
+### Solution
+What was designed / built.
+
+### Results
+What improved.
+
+### CTA
+**Need something like this for your business?**
+
+---
+
+## Single Case Study Prompt
+```text
+Create a reusable single case study page template for ReachWick.
+
+The template must include:
+- hero section
+- project summary
+- project metadata
+- challenge
+- approach
+- solution
+- results
+- gallery section
+- before/after section
+- related case studies
+- strong CTA
+
+Tone:
+professional, concise, polished, premium
+
+The output should be a reusable content structure that can work for:
+- vehicle wrap projects
+- branding projects
+- websites
+- digital growth projects
+```
+
+---
+
+## PAGE 11 — INDUSTRIES
+
+## Goal
+Show industry understanding.
+
+## Suggested industries
+- Trades & Services
+- Vehicle Wrap & Signage
+- Real Estate
+- Healthcare
+- Education
+- E-commerce
+- Local Service Businesses
+- Professional Services
+
+## Hero copy
+**Heading:**  
+**Digital support shaped around how different businesses actually grow**
+
+---
+
+## Industries Prompt
+```text
+Write the Industries page for ReachWick.
+
+Include:
+- hero
+- intro
+- separate summary blocks for each industry served
+- explain how ReachWick adapts strategy, design and digital execution for different sectors
+- include CTA
+
+Use concise, clear UK English.
+```
+
+---
+
+## PAGE 12 — ABOUT
+
+## Goal
+Build trust and explain the agency philosophy.
+
+## Sections
+1. Hero
+2. Story / mission
+3. What we believe
+4. What makes us different
+5. Process / working style
+6. CTA
+
+## Hero copy
+**Heading:**  
+**A practical digital partner for businesses that want to grow properly**
+
+**Text:**  
+ReachWick exists to help businesses present themselves better, communicate more clearly and build stronger digital foundations for growth.
+
+---
+
+## About Page Prompt
+```text
+Write the About page for ReachWick.
+
+Include:
+- hero
+- agency story
+- mission
+- values
+- who the agency helps
+- what makes ReachWick different
+- working style
+- final CTA
+
+Tone:
+human, confident, premium, honest, modern
+```
+
+---
+
+## PAGE 13 — CONTACT
+
+## Goal
+Generate enquiries.
+
+## Sections
+1. Hero
+2. Contact options
+3. Contact form
+4. What to expect
+5. FAQ
+6. CTA reassurance
+
+## Hero copy
+**Heading:**  
+**Let’s talk about your next project**
+
+**Text:**  
+Whether you need a sharper brand, a stronger website, a wrap design project or long-term support, we’d be happy to hear what you’re working on.
+
+## Form fields
+- Name
+- Company
+- Email
+- Phone
+- Service needed
+- Budget range
+- Timeline
+- Project details
+
+---
+
+## Contact Page Prompt
+```text
+Write the ReachWick Contact page.
+
+Include:
+- hero
+- short intro
+- contact form intro copy
+- what to expect after enquiry
+- brief reassurance copy
+- FAQ section
+- CTA close
+
+The copy should reduce friction and encourage business enquiries.
+```
+
+---
+
+## PAGE 14 — INSIGHTS / BLOG
+
+## Goal
+SEO + authority + internal linking.
+
+## Sections
+1. Hero
+2. Featured articles
+3. Categories
+4. Recent posts
+5. CTA
+
+## Suggested categories
+- Branding
+- Web Design
+- SEO
+- Vehicle Wrap Design
+- Local Growth
+- Digital Strategy
+
+---
+
+## Blog Page Prompt
+```text
+Write the structure and introductory copy for ReachWick’s Insights / Blog page.
+
+Include:
+- hero
+- category descriptions
+- featured article intro
+- why the insights section exists
+- CTA to contact ReachWick
+
+Tone:
+helpful, expert, easy to understand, non-fluffy
+```
+
+---
+
+## PAGE 15 — FAQ
+
+## Goal
+Reduce objections.
+
+## Suggested FAQs
+- What types of businesses do you work with?
+- Do you only work in the UK?
+- Do you offer white-label vehicle wrap design?
+- Can you help with both branding and websites?
+- Do you offer ongoing support?
+- How do projects usually start?
+- Do you work with small businesses?
+- Can you redesign an existing site?
+
+---
+
+## FAQ Prompt
+```text
+Create a full FAQ page for ReachWick.
+
+Include around 10 to 15 FAQs covering:
+- services
+- process
+- industries
+- project scope
+- support
+- white-label vehicle wrap design
+- websites
+- branding
+- retainers
+
+Tone:
+clear, concise and reassuring.
+```
+
+---
+
+## PAGE 16 — THANK YOU PAGE
+
+## Goal
+Reassure after form submission.
+
+## Copy
+**Heading:**  
+**Thanks — your enquiry has been received**
+
+**Text:**  
+We’ve got your message and will review it shortly. If your enquiry is project-related, we’ll usually respond with the next best step as soon as possible.
+
+**CTA:** Back to Home / View Our Work
+
+---
+
+## Thank You Page Prompt
+```text
+Write a short but polished thank you page for ReachWick after a contact form submission.
+
+Include:
+- confirmation message
+- reassurance
+- next steps
+- CTA links
+```
+
+---
+
+# 6) Reusable Navigation Structure
+
+```text
+Home
+Services
+  - Design & Branding
+  - Vehicle Wrap Design
+  - Web & Software
+  - Marketing & Advertising
+  - SEO & Local Growth
+  - Growth Plans
+Work
+Industries
+About
+Insights
+Contact
+```
+
+---
+
+# 7) Reusable CTA Lines
+
+Tum inhe multiple pages par use kar sakte ho:
+
+- **Book a Call**
+- **View Our Work**
+- **Start Your Project**
+- **Get in Touch**
+- **Discuss Your Project**
+- **See Case Studies**
+- **Request a Proposal**
+- **Explore Our Services**
+
+---
+
+# 8) Image Generation Guide for Google AI Studio
+
+Ab sabse important part — **image generation guide**.
+
+## Global image direction
+ReachWick ke visuals ko:
+- clean
+- commercial
+- premium
+- realistic
+- professional
+- business-relevant
+- light-theme friendly
+rakhna chahiye.
+
+## Avoid
+- cheesy stock-photo look
+- fake smiling teams in unrealistic offices
+- futuristic sci-fi visuals
+- overly saturated colors
+- loud gradients
+- cliché “people shaking hands” images
+- random abstract 3D blobs everywhere
+
+---
+
+## A) General Image Style Prompt
+```text
+Create a premium, minimal, modern business website image for a UK-based digital agency.
+
+Style:
+- clean
+- professional
+- realistic
+- premium
+- light background friendly
+- suitable for a modern agency website
+- elegant composition
+- subtle brand colour accents in black, white and red
+- editorial and commercial feel
+
+Avoid:
+- cheesy stock-photo look
+- unrealistic AI faces
+- cluttered scenes
+- excessive saturation
+- futuristic neon style
+```
+
+---
+
+## B) Homepage Hero Image Prompt
+```text
+Create a premium hero image for ReachWick, a UK-based digital agency.
+
+The image should represent:
+- business growth
+- digital design
+- website strategy
+- modern professionalism
+
+Visual direction:
+- a clean desk or studio setting
+- screen or design presentation visible
+- subtle high-end business atmosphere
+- modern, minimal composition
+- light and professional environment
+- premium editorial feel
+
+Make the image suitable for a homepage hero section on a modern agency website.
+```
+
+---
+
+## C) Vehicle Wrap Service Image Prompt
+```text
+Create a premium website image showing a professionally branded commercial vehicle wrap design.
+
+Requirements:
+- realistic vehicle
+- modern wrap graphics
+- clean presentation
+- white or light studio-style background
+- professional business feel
+- suitable for a vehicle wrap design agency service page
+
+The image should look premium, commercial and portfolio-worthy.
+```
+
+---
+
+## D) Case Study Thumbnail Prompt
+```text
+Create a clean, premium case study thumbnail image for a digital agency portfolio.
+
+Style:
+- polished
+- light background
+- modern
+- professional
+- visually sharp
+- suitable for a case studies grid
+
+The image should look like a real project presentation and feel commercially credible.
+```
+
+---
+
+## E) Web Design / Web & Software Service Image Prompt
+```text
+Create a modern website service image for a digital agency.
+
+Show:
+- laptop or desktop screen
+- UI or website design visible
+- professional workspace
+- clean composition
+- premium minimal style
+
+The image should feel modern, trustworthy and suitable for a web design service page.
+```
+
+---
+
+## F) Branding Service Image Prompt
+```text
+Create a premium branding presentation image.
+
+Show:
+- logo exploration
+- typography samples
+- colour palette
+- brand mockup materials
+- clean desk or presentation setting
+
+The style should be minimal, modern, refined and suitable for a professional agency website.
+```
+
+---
+
+## G) SEO / Marketing Service Image Prompt
+```text
+Create a premium business image representing digital growth, SEO and marketing strategy.
+
+Show:
+- analytics or reporting screens
+- a professional business setting
+- strategic planning feel
+- clean light composition
+- modern and polished styling
+
+The image should support a premium agency website and feel trustworthy rather than overly technical.
+```
+
+---
+
+## H) About Page Image Prompt
+```text
+Create a modern, premium agency team image for an About page.
+
+Requirements:
+- professional but natural
+- realistic business setting
+- clean environment
+- modern and minimal visual language
+- suitable for a UK-based digital agency website
+
+Avoid cliché corporate stock style.
+```
+
+---
+
+## I) Contact Page Image Prompt
+```text
+Create a clean, premium contact page image for a digital agency.
+
+The image should feel welcoming, modern and trustworthy.
+
+Possible direction:
+- modern office corner
+- consultation setting
+- laptop and notebook scene
+- clean and minimal composition
+
+Suitable for a contact page on a premium agency website.
+```
+
+---
+
+# 9) Image Ratio Guide
+
+AI Studio mein image banwate waqt yeh ratios use karo:
+
+- **Homepage hero:** 16:9 ya wide landscape
+- **Service hero images:** 4:3 ya 3:2
+- **Case study cards:** 4:3
+- **Before/after comparison images:** same angle, same ratio, ideally 16:9
+- **About/Contact supporting images:** 4:5 ya 3:4
+- **Background banners:** 21:9 ya wide landscape
+
+---
+
+# 10) Case Study Image System Guide
+
+Single case study ke liye har project par ideally yeh assets hon:
+
+1. **Hero image**
+2. **Main mockup**
+3. **Before image**
+4. **After image**
+5. **Detail close-up**
+6. **Supporting gallery image**
+7. **Final presentation image**
+
+## Case Study Visual Prompt
+```text
+Create a full set of portfolio visuals for a premium digital agency case study.
+
+Include visuals suitable for:
+- hero image
+- project overview
+- before/after comparison
+- gallery presentation
+- thumbnail card
+
+Style:
+- clean
+- premium
+- realistic
+- presentation-ready
+- suitable for a modern case study page
+```
+
+---
+
+# 11) Page Design Instruction for AI Studio
+
+Agar tum AI Studio se **page design concepts** bhi nikalwana chahte ho, to yeh prompt use karo:
+
+## Master UI Prompt
+```text
+Design a premium, minimal, modern website UI for ReachWick, a UK-based digital agency.
+
+Pages to design:
+- Home
+- Services
+- Single Service Page
+- Work / Case Studies
+- Single Case Study
+- About
+- Contact
+
+Brand:
+- Carbon Black #101114
+- Racing Red #FF1935
+- White / light grey base
+
+Style:
+- modern editorial layout
+- light theme
+- minimal but high-end
+- conversion-focused
+- generous whitespace
+- strong typography hierarchy
+- premium cards
+- subtle shadows and borders
+- clean sections
+- refined CTA placement
+
+Must feel:
+- strategic
+- credible
+- premium
+- business-focused
+- not templated
+
+Avoid:
+- generic AI-agency visuals
+- too many gradients
+- heavy dark theme
+- clutter
+- childish UI
+- loud decoration
+```
+
+---
+
+# 12) Best Practical Workflow for You
+
+Main tumhe yeh workflow recommend karunga:
+
+## Step 1
+AI Studio ko do:
+- **Master Theme Prompt**
+- **Global Tone Prompt**
+
+## Step 2
+Har page ke liye:
+- page-specific prompt use karo
+- uska content generate karwao
+
+## Step 3
+Uske baad:
+- page-specific images prompts se visuals generate karwao
+
+## Step 4
+Phir:
+- best outputs combine karke final site design banao
+
+---
+
+# 13) My Recommended Final Content Order
+
+Agar tum fast execution chahte ho to pehle yeh pages complete karo:
+
+### Phase 1
+- Home
+- Services
+- Vehicle Wrap Design
+- Web & Software
+- Work / Case Studies
+- Single Case Study
+- About
+- Contact
+
+### Phase 2
+- Design & Branding
+- SEO & Local Growth
+- Marketing & Advertising
+- Growth Plans
+- Industries
+- Blog
+- FAQ
+
+---
+
+# 14) Extra: One Super Prompt for Entire Website
+
+Agar tum AI Studio mein ek hi baar website strategy/content direction nikalwana chahte ho, to yeh use karo:
+
+```text
+Act as a senior website strategist, UX writer and brand content specialist.
+
+Create a complete website content structure for ReachWick, a UK-based digital agency that helps small and medium businesses with:
+- design & branding
+- vehicle wrap design
+- web & software
+- marketing & advertising
+- SEO & local growth
+- growth retainers
+
+The audience includes:
+- tradespeople
+- local businesses
+- wrap shops
+- service businesses
+- UK SME owners
+
+Deliver:
+1. full sitemap
+2. page-by-page content structure
+3. hero copy suggestions
+4. CTA suggestions
+5. section recommendations
+6. service page structures
+7. case study page structure
+8. about and contact page structure
+9. FAQ suggestions
+10. content written in modern, premium, conversion-focused UK English
+
+Brand style:
+- premium
+- minimal
+- modern
+- trustworthy
+- clear
+- commercially smart
+- light theme
+- black, white and red brand direction
+
+Avoid generic agency fluff and overly corporate language.
+```
+
+---
+
+Agar tum chaho, next message mein main tumhare liye yeh bhi bana deta hoon:
+
+1. **har page ki ready-to-use final copy**,  
+2. **AI Studio ke liye short prompts + long prompts**,  
+3. **case study page ke liye reusable content template**,  
+4. **image prompt pack in copy-paste format**.
+
+**Disclosure:** maine yahan kuch structural decisions khud liye hain — jaise **Blog, FAQ, Thank You page aur Industries page include karna** — kyun ke yeh conversion aur SEO dono ke liye useful hain. Agar tum minimalist version chahte ho to main isko **8-page compact sitemap** mein reduce bhi kar sakta hoon.

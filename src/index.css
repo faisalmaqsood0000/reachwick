@@ -1,0 +1,201 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-carbon: #0B0D12;
+  --color-carbon-elevated: #141720;
+  --color-crimson: #FF1935;
+  --color-crimson-dark: #D9122B;
+  --color-surface: #F4F5F8;
+  --color-ink: #0E1015;
+  --color-ink-muted: #586070;
+  --color-border-subtle: #E3E6EC;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: #F4F5F8;
+    color: #0E1015;
+    overflow-x: clip;
+  }
+
+  .dark body {
+    background-color: #08090C;
+    color: #F4F6FA;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    letter-spacing: -0.028em;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.premium-bg-light {
+  background-color: #F4F5F8;
+}
+
+.dark .premium-bg-light {
+  background-color: #08090C;
+}
+
+/* Lenis smooth scroll base hygiene */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+/* GPU-accelerated animated light beams along sub-page blueprint grids */
+@keyframes rw-beam-x {
+  0% {
+    transform: translate3d(-260px, 0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(105vw, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes rw-beam-x-rev {
+  0% {
+    transform: translate3d(105vw, 0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  88% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-260px, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes rw-beam-y {
+  0% {
+    transform: translate3d(0, -180px, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(0, 560px, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes rw-beam-y-rev {
+  0% {
+    transform: translate3d(0, 560px, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(0, -180px, 0);
+    opacity: 0;
+  }
+}
+
+.rw-grid-beam-h {
+  animation-name: rw-beam-x;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.rw-grid-beam-h-rev {
+  animation-name: rw-beam-x-rev;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.rw-grid-beam-v {
+  animation-name: rw-beam-y;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.rw-grid-beam-v-rev {
+  animation-name: rw-beam-y-rev;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rw-grid-beam-h,
+  .rw-grid-beam-h-rev,
+  .rw-grid-beam-v,
+  .rw-grid-beam-v-rev {
+    display: none;
+  }
+}
+
+/* Hide native browser scrollbar cleanly for custom micro-scroller containers */
+.rw-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.rw-no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Harmonize any native form controls with ReachWick theme */
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+select option {
+  background-color: #ffffff;
+  color: #0e1015;
+}
+
+.dark select option {
+  background-color: #11141d;
+  color: #f4f6fa;
+}
+
+
+

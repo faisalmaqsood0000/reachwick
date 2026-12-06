@@ -1,0 +1,6 @@
+{
+  "name": "ReachWick",
+  "description": "ReachWick UK digital agency website and authenticated Admin CMS for publishing case studies, editorial insights, triaging client enquiries, and creating visuals with AI.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

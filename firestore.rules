@@ -1,0 +1,724 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Core Reusable Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function emailToKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'faisalmaqsood0000@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner()
+        || (
+          isVerifiedUser()
+          && request.auth.token.email is string
+          && exists(/databases/$(database)/documents/allowedAdmins/$(emailToKey(request.auth.token.email)))
+        );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list
+        && val.size() <= maxItems
+        && (val.size() == 0 || (val[0] is string && val[0].size() <= 1000));
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'title', 'slug', 'category', 'client', 'industry', 'year',
+          'summary', 'overview', 'challenge', 'approach', 'solution',
+          'results', 'deliverables', 'services', 'coverImage', 'beforeImage',
+          'afterImage', 'galleryImages', 'status', 'featured',
+          'authorUid', 'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'slug', 'category', 'client', 'industry', 'year',
+          'summary', 'overview', 'challenge', 'approach', 'solution',
+          'results', 'deliverables', 'services', 'coverImage', 'beforeImage',
+          'afterImage', 'enableBeforeAfter', 'estimatedCost', 'galleryImages',
+          'status', 'featured', 'authorUid', 'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.title, 3, 160)
+        && isValidString(data.slug, 2, 140)
+        && data.slug.matches('^[a-z0-9-]+$')
+        && isValidString(data.category, 2, 80)
+        && isValidString(data.client, 2, 120)
+        && isValidString(data.industry, 2, 80)
+        && isValidString(data.year, 4, 10)
+        && isValidString(data.summary, 10, 400)
+        && isValidString(data.overview, 10, 3000)
+        && isValidString(data.challenge, 0, 3000)
+        && isValidString(data.approach, 0, 3000)
+        && isValidString(data.solution, 0, 3000)
+        && isValidStringList(data.results, 6)
+        && isValidStringList(data.deliverables, 12)
+        && isValidStringList(data.services, 8)
+        && isValidString(data.coverImage, 0, 1000)
+        && isValidString(data.beforeImage, 0, 1000)
+        && isValidString(data.afterImage, 0, 1000)
+        && (!('enableBeforeAfter' in data) || data.enableBeforeAfter is bool)
+        && (!('estimatedCost' in data) || isValidString(data.estimatedCost, 0, 80))
+        && isValidStringList(data.galleryImages, 10)
+        && (data.status == 'draft' || data.status == 'published')
+        && data.featured is bool
+        && isValidString(data.authorUid, 1, 128)
+        && isValidString(data.authorEmail, 3, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+          'title', 'slug', 'category', 'excerpt', 'content', 'coverImage',
+          'authorName', 'authorRole', 'readTime', 'tags', 'status', 'featured',
+          'authorUid', 'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'slug', 'category', 'excerpt', 'content', 'coverImage',
+          'authorName', 'authorRole', 'readTime', 'tags', 'status', 'featured',
+          'authorUid', 'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.title, 3, 180)
+        && isValidString(data.slug, 2, 160)
+        && data.slug.matches('^[a-z0-9-]+$')
+        && isValidString(data.category, 2, 80)
+        && isValidString(data.excerpt, 10, 500)
+        && isValidString(data.content, 20, 30000)
+        && isValidString(data.coverImage, 0, 1000)
+        && isValidString(data.authorName, 2, 100)
+        && isValidString(data.authorRole, 2, 100)
+        && isValidString(data.readTime, 2, 30)
+        && isValidStringList(data.tags, 8)
+        && (data.status == 'draft' || data.status == 'published')
+        && data.featured is bool
+        && isValidString(data.authorUid, 1, 128)
+        && isValidString(data.authorEmail, 3, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll([
+          'name', 'email', 'phone', 'company', 'serviceInterest', 'budget',
+          'message', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'email', 'phone', 'company', 'serviceInterest', 'budget',
+          'message', 'linkedProjectId', 'linkedProjectTitle', 'linkedProjectEstimate',
+          'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.email, 5, 200)
+        && isValidString(data.phone, 0, 40)
+        && isValidString(data.company, 0, 120)
+        && isValidString(data.serviceInterest, 2, 100)
+        && isValidString(data.budget, 0, 80)
+        && isValidString(data.message, 10, 4000)
+        && (!('linkedProjectId' in data) || isValidString(data.linkedProjectId, 0, 128))
+        && (!('linkedProjectTitle' in data) || isValidString(data.linkedProjectTitle, 0, 180))
+        && (!('linkedProjectEstimate' in data) || isValidString(data.linkedProjectEstimate, 0, 80))
+        && (data.status == 'new' || data.status == 'contacted' || data.status == 'qualified' || data.status == 'archived')
+        && isValidString(data.adminNotes, 0, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAllowedAdmin(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'addedByUid', 'addedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['email', 'name', 'role', 'addedByUid', 'addedByEmail', 'createdAt'])
+        && isValidString(data.email, 5, 200)
+        && isValidString(data.name, 1, 120)
+        && (data.role == 'admin' || data.role == 'editor')
+        && isValidString(data.addedByUid, 1, 128)
+        && isValidString(data.addedByEmail, 3, 200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll([
+          'title', 'url', 'prompt', 'mode', 'aspectRatio',
+          'createdByUid', 'createdByEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'url', 'prompt', 'mode', 'aspectRatio',
+          'createdByUid', 'createdByEmail', 'createdAt'
+        ])
+        && isValidString(data.title, 2, 160)
+        && isValidString(data.url, 2, 1000)
+        && isValidString(data.prompt, 0, 1500)
+        && (data.mode == 'generated' || data.mode == 'edited' || data.mode == 'uploaded' || data.mode == 'curated')
+        && isValidString(data.aspectRatio, 1, 20)
+        && isValidString(data.createdByUid, 1, 128)
+        && isValidString(data.createdByEmail, 3, 200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'lastLoginAt', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'lastLoginAt', 'createdAt'])
+        && isValidString(data.uid, 1, 128)
+        && isValidString(data.email, 3, 200)
+        && isValidString(data.displayName, 0, 120)
+        && isValidString(data.photoURL, 0, 1000)
+        && data.lastLoginAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVoiceAssistantConfig(data) {
+      return data.keys().hasAll([
+          'enabled', 'autoLaunchOnLand', 'assistantName', 'voiceName',
+          'greeting', 'systemPrompt', 'knowledgeBase', 'faqPairs',
+          'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'autoLaunchOnLand', 'assistantName', 'voiceName',
+          'greeting', 'systemPrompt', 'knowledgeBase', 'faqPairs',
+          'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.autoLaunchOnLand is bool
+        && isValidString(data.assistantName, 2, 80)
+        && isValidString(data.voiceName, 2, 40)
+        && isValidString(data.greeting, 5, 600)
+        && isValidString(data.systemPrompt, 10, 5000)
+        && isValidString(data.knowledgeBase, 0, 12000)
+        && isValidStringList(data.faqPairs, 20)
+        && isValidString(data.updatedByUid, 1, 128)
+        && isValidString(data.updatedByEmail, 3, 200)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'bookingRef', 'name', 'email', 'phone', 'company', 'service',
+          'date', 'time', 'timezone', 'notes', 'meetingProvider', 'meetingLink',
+          'confirmationEmailSent', 'reminderDaySent', 'reminder30MinSent',
+          'source', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingRef', 'name', 'email', 'phone', 'company', 'service',
+          'date', 'time', 'timezone', 'notes', 'meetingProvider', 'meetingLink',
+          'confirmationEmailSent', 'reminderDaySent', 'reminder30MinSent',
+          'source', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.bookingRef, 4, 40)
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.email, 5, 200)
+        && isValidString(data.phone, 0, 40)
+        && isValidString(data.company, 0, 120)
+        && isValidString(data['service'], 2, 100)
+        && isValidString(data.date, 10, 10)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidString(data.time, 4, 20)
+        && isValidString(data.timezone, 2, 80)
+        && isValidString(data.notes, 0, 2000)
+        && (data.meetingProvider == 'google_meet' || data.meetingProvider == 'zoom' || data.meetingProvider == 'phone')
+        && isValidString(data.meetingLink, 0, 1000)
+        && data.confirmationEmailSent is bool
+        && data.reminderDaySent is bool
+        && data.reminder30MinSent is bool
+        && (data.source == 'booking_page' || data.source == 'voice_assistant')
+        && (data.status == 'confirmed' || data.status == 'completed' || data.status == 'cancelled')
+        && isValidString(data.adminNotes, 0, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatSession(data) {
+      return data.keys().hasAll([
+          'sessionToken', 'visitorName', 'visitorPhone', 'visitorEmail',
+          'interestedService', 'mode', 'confirmedByVisitor', 'messages',
+          'pagesVisited', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionToken', 'visitorName', 'visitorPhone', 'visitorEmail',
+          'interestedService', 'mode', 'confirmedByVisitor', 'messages',
+          'pagesVisited', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.sessionToken, 24, 128)
+        && isValidString(data.visitorName, 0, 120)
+        && isValidString(data.visitorPhone, 0, 40)
+        && isValidString(data.visitorEmail, 0, 200)
+        && isValidString(data.interestedService, 0, 120)
+        && (data.mode == 'voice' || data.mode == 'chat' || data.mode == 'hybrid')
+        && data.confirmedByVisitor is bool
+        && isValidStringList(data.messages, 80)
+        && isValidStringList(data.pagesVisited, 20)
+        && (data.status == 'active' || data.status == 'confirmed_lead' || data.status == 'reviewed' || data.status == 'archived')
+        && isValidString(data.adminNotes, 0, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // /projects/{projectId}
+    // ---------------------------------------------------------
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().authorEmail == existing().authorEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'category', 'client', 'industry', 'year',
+          'summary', 'overview', 'challenge', 'approach', 'solution',
+          'results', 'deliverables', 'services', 'coverImage', 'beforeImage',
+          'afterImage', 'enableBeforeAfter', 'estimatedCost', 'galleryImages',
+          'status', 'featured', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(projectId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /blogPosts/{postId}
+    // ---------------------------------------------------------
+    match /blogPosts/{postId} {
+      allow get: if isValidId(postId) && (existing().status == 'published' || isAdmin());
+      allow list: if existing().status == 'published' || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidBlogPost(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidBlogPost(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().authorEmail == existing().authorEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'category', 'excerpt', 'content', 'coverImage',
+          'authorName', 'authorRole', 'readTime', 'tags', 'status', 'featured', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(postId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /enquiries/{enquiryId}
+    // ---------------------------------------------------------
+    match /enquiries/{enquiryId} {
+      allow get: if isVerifiedUser() && isValidId(enquiryId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().status == 'new'
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().name == existing().name
+        && incoming().email == existing().email
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt'])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(enquiryId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /allowedAdmins/{emailKey}
+    // ---------------------------------------------------------
+    match /allowedAdmins/{emailKey} {
+      allow get: if isVerifiedUser()
+        && isValidId(emailKey)
+        && (emailKey == emailToKey(request.auth.token.email) || isAdmin());
+
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(emailKey)
+        && isValidAllowedAdmin(incoming())
+        && emailKey == emailToKey(incoming().email)
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(emailKey)
+        && isValidAllowedAdmin(incoming())
+        && incoming().email == existing().email
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().addedByEmail == existing().addedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role'])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(emailKey) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /mediaAssets/{assetId}
+    // ---------------------------------------------------------
+    match /mediaAssets/{assetId} {
+      allow get: if isVerifiedUser() && isValidId(assetId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(assetId)
+        && isValidMediaAsset(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(assetId)
+        && isValidMediaAsset(incoming())
+        && incoming().url == existing().url
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'prompt'])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(assetId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /users/{userId} (PII Isolated)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastLoginAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /siteMeta/{metaId}
+    // ---------------------------------------------------------
+    match /siteMeta/{metaId} {
+      allow get: if isValidId(metaId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(metaId)
+        && incoming().keys().hasAll(['seeded', 'seededByUid', 'seededAt'])
+        && incoming().keys().hasOnly(['seeded', 'seededByUid', 'seededAt'])
+        && incoming().seeded is bool
+        && incoming().seededByUid == request.auth.uid
+        && incoming().seededAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(metaId)
+        && incoming().keys().hasAll(['seeded', 'seededByUid', 'seededAt'])
+        && incoming().keys().hasOnly(['seeded', 'seededByUid', 'seededAt'])
+        && incoming().seeded is bool
+        && incoming().seededByUid == request.auth.uid
+        && incoming().seededAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'seededByUid', 'seededAt'])
+        && isAdmin();
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /voiceAssistant/{configId} (Public Read, Admin Write)
+    // ---------------------------------------------------------
+    match /voiceAssistant/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(configId)
+        && isValidVoiceAssistantConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(configId)
+        && isValidVoiceAssistantConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'autoLaunchOnLand', 'assistantName', 'voiceName',
+          'greeting', 'systemPrompt', 'knowledgeBase', 'faqPairs',
+          'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /bookings/{bookingId} (PII Isolated — Admin Read/Manage)
+    // ---------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow get: if isVerifiedUser() && isValidId(bookingId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().status == 'confirmed'
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().bookingRef == existing().bookingRef
+        && incoming().name == existing().name
+        && incoming().email == existing().email
+        && incoming().date == existing().date
+        && incoming().time == existing().time
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNotes', 'meetingLink', 'confirmationEmailSent',
+          'reminderDaySent', 'reminder30MinSent', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(bookingId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /bookedSlots/{slotKey} (Public Non-PII Slot Locks)
+    // ---------------------------------------------------------
+    match /bookedSlots/{slotKey} {
+      allow get: if isValidId(slotKey);
+      allow list: if true;
+
+      allow create: if isValidId(slotKey)
+        && incoming().keys().hasAll(['date', 'time', 'timezone', 'service', 'status', 'createdAt'])
+        && incoming().keys().hasOnly(['date', 'time', 'timezone', 'service', 'status', 'createdAt'])
+        && isValidString(incoming().date, 10, 10)
+        && incoming().date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidString(incoming().time, 4, 20)
+        && isValidString(incoming().timezone, 2, 80)
+        && isValidString(incoming()['service'], 2, 100)
+        && incoming().status == 'booked'
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(slotKey)
+        && incoming().date == existing().date
+        && incoming().time == existing().time
+        && incoming().createdAt == existing().createdAt
+        && (incoming().status == 'booked' || incoming().status == 'released')
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(slotKey) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /chatSessions/{sessionId} (PII Isolated — Token-Guarded Append)
+    // ---------------------------------------------------------
+    match /chatSessions/{sessionId} {
+      allow get: if isVerifiedUser() && isValidId(sessionId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+
+      allow create: if isValidId(sessionId)
+        && isValidChatSession(incoming())
+        && (incoming().status == 'active' || incoming().status == 'confirmed_lead')
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(sessionId)
+        && isValidChatSession(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isVerifiedUser()
+            && isAdmin()
+            && incoming().sessionToken == existing().sessionToken
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt'])
+          )
+          || (
+            incoming().sessionToken == existing().sessionToken
+            && incoming().adminNotes == existing().adminNotes
+            && (incoming().status == 'active' || incoming().status == 'confirmed_lead')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'visitorName', 'visitorPhone', 'visitorEmail', 'interestedService',
+              'mode', 'confirmedByVisitor', 'messages', 'pagesVisited', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(sessionId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /siteSettings/{settingId} (Strict Public vs Private Split)
+    // ---------------------------------------------------------
+    match /siteSettings/public {
+      allow get: if true;
+      allow list: if false;
+
+      allow create, update: if isVerifiedUser()
+        && isAdmin()
+        && incoming().keys().hasAll([
+          'socialFacebook', 'socialInstagram', 'socialLinkedin', 'socialYoutube',
+          'socialTiktok', 'socialX', 'socialWhatsapp', 'meetingProvider',
+          'meetingHostName', 'slotDurationMinutes', 'workStartHour', 'workEndHour',
+          'timezone', 'enableAutoNavigate', 'enableAssistantBooking',
+          'enableAssistantLeadCapture', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'socialFacebook', 'socialInstagram', 'socialLinkedin', 'socialYoutube',
+          'socialTiktok', 'socialX', 'socialWhatsapp', 'meetingProvider',
+          'meetingHostName', 'slotDurationMinutes', 'workStartHour', 'workEndHour',
+          'timezone', 'enableAutoNavigate', 'enableAssistantBooking',
+          'enableAssistantLeadCapture', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && isValidString(incoming().socialFacebook, 0, 300)
+        && isValidString(incoming().socialInstagram, 0, 300)
+        && isValidString(incoming().socialLinkedin, 0, 300)
+        && isValidString(incoming().socialYoutube, 0, 300)
+        && isValidString(incoming().socialTiktok, 0, 300)
+        && isValidString(incoming().socialX, 0, 300)
+        && isValidString(incoming().socialWhatsapp, 0, 300)
+        && (incoming().meetingProvider == 'google_meet' || incoming().meetingProvider == 'zoom' || incoming().meetingProvider == 'phone')
+        && isValidString(incoming().meetingHostName, 2, 100)
+        && incoming().slotDurationMinutes is int && incoming().slotDurationMinutes >= 15 && incoming().slotDurationMinutes <= 90
+        && incoming().workStartHour is int && incoming().workStartHour >= 6 && incoming().workStartHour <= 14
+        && incoming().workEndHour is int && incoming().workEndHour >= 13 && incoming().workEndHour <= 22
+        && isValidString(incoming().timezone, 2, 80)
+        && incoming().enableAutoNavigate is bool
+        && incoming().enableAssistantBooking is bool
+        && incoming().enableAssistantLeadCapture is bool
+        && incoming().updatedByUid == request.auth.uid
+        && isValidString(incoming().updatedByEmail, 3, 200)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /siteSettings/privateIntegrations {
+      allow get: if isVerifiedUser() && isAdmin();
+      allow list: if false;
+
+      allow create, update: if isVerifiedUser()
+        && isAdmin()
+        && incoming().keys().hasAll([
+          'googleMeetUrl', 'zoomMeetingUrl', 'meetingInstructions',
+          'senderName', 'senderEmail', 'sendConfirmationEmail',
+          'sendDayStartedReminder', 'sendBefore30MinReminder',
+          'aiChatModel', 'aiVoiceModel', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'googleMeetUrl', 'zoomMeetingUrl', 'meetingInstructions',
+          'senderName', 'senderEmail', 'sendConfirmationEmail',
+          'sendDayStartedReminder', 'sendBefore30MinReminder',
+          'aiProvider', 'aiChatModel', 'aiVoiceModel', 'openaiModel',
+          'aiThinkingLevel', 'aiTone', 'aiLanguages',
+          'enableAiEmailWriter', 'enableAiContentWriter', 'enableAiImageStudio',
+          'updatedByUid', 'updatedByEmail', 'updatedAt'
+        ])
+        && isValidString(incoming().googleMeetUrl, 0, 500)
+        && isValidString(incoming().zoomMeetingUrl, 0, 500)
+        && isValidString(incoming().meetingInstructions, 0, 1200)
+        && isValidString(incoming().senderName, 2, 120)
+        && isValidString(incoming().senderEmail, 3, 200)
+        && incoming().sendConfirmationEmail is bool
+        && incoming().sendDayStartedReminder is bool
+        && incoming().sendBefore30MinReminder is bool
+        && (!('aiProvider' in incoming()) || incoming().aiProvider in ['gemini', 'openai'])
+        && isValidString(incoming().aiChatModel, 2, 60)
+        && isValidString(incoming().aiVoiceModel, 2, 60)
+        && (!('openaiModel' in incoming()) || isValidString(incoming().openaiModel, 2, 60))
+        && (!('aiThinkingLevel' in incoming()) || incoming().aiThinkingLevel in ['LOW', 'MEDIUM', 'HIGH'])
+        && (!('aiTone' in incoming()) || isValidString(incoming().aiTone, 2, 120))
+        && (!('aiLanguages' in incoming()) || isValidString(incoming().aiLanguages, 2, 120))
+        && (!('enableAiEmailWriter' in incoming()) || incoming().enableAiEmailWriter is bool)
+        && (!('enableAiContentWriter' in incoming()) || incoming().enableAiContentWriter is bool)
+        && (!('enableAiImageStudio' in incoming()) || incoming().enableAiImageStudio is bool)
+        && incoming().updatedByUid == request.auth.uid
+        && isValidString(incoming().updatedByEmail, 3, 200)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}

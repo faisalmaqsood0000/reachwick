@@ -1,0 +1,467 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "A ReachWick agency case study or portfolio project published to the public website or kept in draft.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "client": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "industry": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "year": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "summary": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "overview": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "challenge": { "type": "string", "maxLength": 3000 },
+        "approach": { "type": "string", "maxLength": 3000 },
+        "solution": { "type": "string", "maxLength": 3000 },
+        "results": { "type": "array", "description": "Up to 6 short result metric strings" },
+        "deliverables": { "type": "array", "description": "Up to 12 deliverable titles" },
+        "services": { "type": "array", "description": "Up to 8 service labels" },
+        "coverImage": { "type": "string", "maxLength": 1000 },
+        "beforeImage": { "type": "string", "maxLength": 1000 },
+        "afterImage": { "type": "string", "maxLength": 1000 },
+        "enableBeforeAfter": { "type": "boolean" },
+        "estimatedCost": { "type": "string", "maxLength": 80 },
+        "galleryImages": { "type": "array", "description": "Up to 10 image URLs" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "featured": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "slug",
+        "category",
+        "client",
+        "industry",
+        "year",
+        "summary",
+        "overview",
+        "challenge",
+        "approach",
+        "solution",
+        "results",
+        "deliverables",
+        "services",
+        "coverImage",
+        "beforeImage",
+        "afterImage",
+        "galleryImages",
+        "status",
+        "featured",
+        "authorUid",
+        "authorEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "An editorial article published on ReachWick Insights or saved as a draft.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "excerpt": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "content": { "type": "string", "minLength": 20, "maxLength": 30000 },
+        "coverImage": { "type": "string", "maxLength": 1000 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "authorRole": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "readTime": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "tags": { "type": "array", "description": "Up to 8 topic tags" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "featured": { "type": "boolean" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "slug",
+        "category",
+        "excerpt",
+        "content",
+        "coverImage",
+        "authorName",
+        "authorRole",
+        "readTime",
+        "tags",
+        "status",
+        "featured",
+        "authorUid",
+        "authorEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "A public lead or project-bound quotation enquiry submitted via the ReachWick website.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "company": { "type": "string", "maxLength": 120 },
+        "serviceInterest": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "budget": { "type": "string", "maxLength": 80 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "linkedProjectId": { "type": "string", "maxLength": 128 },
+        "linkedProjectTitle": { "type": "string", "maxLength": 180 },
+        "linkedProjectEstimate": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["new", "contacted", "qualified", "archived"] },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "email",
+        "phone",
+        "company",
+        "serviceInterest",
+        "budget",
+        "message",
+        "status",
+        "adminNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AllowedAdmin": {
+      "title": "AllowedAdmin",
+      "description": "An approved ReachWick team member email granted backend Admin CMS access.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "editor"] },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "addedByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "addedByUid", "addedByEmail", "createdAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Metadata for an AI-generated, AI-edited, or uploaded image saved to ReachWick Media Studio.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "url": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "prompt": { "type": "string", "maxLength": 1500 },
+        "mode": { "type": "string", "enum": ["generated", "edited", "uploaded", "curated"] },
+        "aspectRatio": { "type": "string", "maxLength": 20 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "url",
+        "prompt",
+        "mode",
+        "aspectRatio",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile record for an authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "lastLoginAt", "createdAt"]
+    },
+    "SiteMeta": {
+      "title": "SiteMeta",
+      "description": "Singleton metadata document tracking one-time demo seeding state.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededByUid": { "type": "string", "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededByUid", "seededAt"]
+    },
+    "VoiceAssistantConfig": {
+      "title": "VoiceAssistantConfig",
+      "description": "Live AI voice concierge configuration, training prompt, knowledge base, and FAQ pairs managed from Admin CMS.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "autoLaunchOnLand": { "type": "boolean" },
+        "assistantName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "voiceName": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "greeting": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "systemPrompt": { "type": "string", "minLength": 10, "maxLength": 5000 },
+        "knowledgeBase": { "type": "string", "maxLength": 12000 },
+        "faqPairs": { "type": "array", "description": "Up to 20 formatted Q&A training entries" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "autoLaunchOnLand",
+        "assistantName",
+        "voiceName",
+        "greeting",
+        "systemPrompt",
+        "knowledgeBase",
+        "faqPairs",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A private strategy call booking submitted from the custom ReachWick booking studio or Live AI Assistant with Google Meet/Zoom link and automated reminder tracking.",
+      "type": "object",
+      "properties": {
+        "bookingRef": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "company": { "type": "string", "maxLength": 120 },
+        "service": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "time": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "timezone": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "meetingProvider": { "type": "string", "enum": ["google_meet", "zoom", "phone"] },
+        "meetingLink": { "type": "string", "maxLength": 1000 },
+        "confirmationEmailSent": { "type": "boolean" },
+        "reminderDaySent": { "type": "boolean" },
+        "reminder30MinSent": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["booking_page", "voice_assistant"] },
+        "status": { "type": "string", "enum": ["confirmed", "completed", "cancelled"] },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bookingRef",
+        "name",
+        "email",
+        "phone",
+        "company",
+        "service",
+        "date",
+        "time",
+        "timezone",
+        "notes",
+        "meetingProvider",
+        "meetingLink",
+        "confirmationEmailSent",
+        "reminderDaySent",
+        "reminder30MinSent",
+        "source",
+        "status",
+        "adminNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BookedSlot": {
+      "title": "BookedSlot",
+      "description": "Non-PII public slot reservation marker used to prevent double bookings on the custom booking calendar.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "time": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "timezone": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "service": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["booked", "released"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "time", "timezone", "service", "status", "createdAt"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "PII-isolated live chat and voice assistant conversation history with visitor contact info and captured intent.",
+      "type": "object",
+      "properties": {
+        "sessionToken": { "type": "string", "minLength": 24, "maxLength": 128 },
+        "visitorName": { "type": "string", "maxLength": 120 },
+        "visitorPhone": { "type": "string", "maxLength": 40 },
+        "visitorEmail": { "type": "string", "maxLength": 200 },
+        "interestedService": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["voice", "chat", "hybrid"] },
+        "confirmedByVisitor": { "type": "boolean" },
+        "messages": { "type": "array", "description": "Up to 80 transcript lines" },
+        "pagesVisited": { "type": "array", "description": "Up to 20 visited/navigated route paths" },
+        "status": { "type": "string", "enum": ["active", "confirmed_lead", "reviewed", "archived"] },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sessionToken",
+        "visitorName",
+        "visitorPhone",
+        "visitorEmail",
+        "interestedService",
+        "mode",
+        "confirmedByVisitor",
+        "messages",
+        "pagesVisited",
+        "status",
+        "adminNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteSettingsPublic": {
+      "title": "SiteSettingsPublic",
+      "description": "Publicly readable website social links, booking schedule preferences, and safe AI behavior switches.",
+      "type": "object",
+      "properties": {
+        "socialFacebook": { "type": "string", "maxLength": 300 },
+        "socialInstagram": { "type": "string", "maxLength": 300 },
+        "socialLinkedin": { "type": "string", "maxLength": 300 },
+        "socialYoutube": { "type": "string", "maxLength": 300 },
+        "socialTiktok": { "type": "string", "maxLength": 300 },
+        "socialX": { "type": "string", "maxLength": 300 },
+        "socialWhatsapp": { "type": "string", "maxLength": 300 },
+        "meetingProvider": { "type": "string", "enum": ["google_meet", "zoom", "phone"] },
+        "meetingHostName": { "type": "string", "maxLength": 100 },
+        "slotDurationMinutes": { "type": "number" },
+        "workStartHour": { "type": "number" },
+        "workEndHour": { "type": "number" },
+        "timezone": { "type": "string", "maxLength": 80 },
+        "enableAutoNavigate": { "type": "boolean" },
+        "enableAssistantBooking": { "type": "boolean" },
+        "enableAssistantLeadCapture": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "socialFacebook",
+        "socialInstagram",
+        "socialLinkedin",
+        "socialYoutube",
+        "socialTiktok",
+        "socialX",
+        "socialWhatsapp",
+        "meetingProvider",
+        "meetingHostName",
+        "slotDurationMinutes",
+        "workStartHour",
+        "workEndHour",
+        "timezone",
+        "enableAutoNavigate",
+        "enableAssistantBooking",
+        "enableAssistantLeadCapture",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    },
+    "SiteSettingsPrivate": {
+      "title": "SiteSettingsPrivate",
+      "description": "Admin-only meeting links (Google Meet / Zoom), email reminder switches, and Gemini model configuration.",
+      "type": "object",
+      "properties": {
+        "googleMeetUrl": { "type": "string", "maxLength": 500 },
+        "zoomMeetingUrl": { "type": "string", "maxLength": 500 },
+        "meetingInstructions": { "type": "string", "maxLength": 1200 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderEmail": { "type": "string", "maxLength": 200 },
+        "sendConfirmationEmail": { "type": "boolean" },
+        "sendDayStartedReminder": { "type": "boolean" },
+        "sendBefore30MinReminder": { "type": "boolean" },
+        "aiChatModel": { "type": "string", "maxLength": 60 },
+        "aiVoiceModel": { "type": "string", "maxLength": 60 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "googleMeetUrl",
+        "zoomMeetingUrl",
+        "meetingInstructions",
+        "senderName",
+        "senderEmail",
+        "sendConfirmationEmail",
+        "sendDayStartedReminder",
+        "sendBefore30MinReminder",
+        "aiChatModel",
+        "aiVoiceModel",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Published case studies are publicly readable; drafts and writes are restricted to approved ReachWick admins."
+    },
+    "/blogPosts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Published blog articles are publicly readable; drafts and writes are restricted to approved ReachWick admins."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Public visitors can create new validated enquiries; only approved admins can read, update, or delete enquiries."
+    },
+    "/allowedAdmins/{emailKey}": {
+      "schema": { "$ref": "#/entities/AllowedAdmin" },
+      "description": "Team email allowlist keyed by normalized lowercase email (non-alphanumeric replaced with underscore)."
+    },
+    "/mediaAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Admin-only Media Studio library records."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "PII-isolated profile for each signed-in user; readable and writable only by the owner or an admin."
+    },
+    "/siteMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/SiteMeta" },
+      "description": "Site seeding sentinel readable publicly and writable only by admins."
+    },
+    "/voiceAssistant/{configId}": {
+      "schema": { "$ref": "#/entities/VoiceAssistantConfig" },
+      "description": "Publicly readable live voice assistant settings and training knowledge base; writable only by approved admins."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "PII-protected call bookings; public create with strict validation, admin-only read/update/delete."
+    },
+    "/bookedSlots/{slotKey}": {
+      "schema": { "$ref": "#/entities/BookedSlot" },
+      "description": "Public non-PII calendar slot lock preventing double bookings without exposing attendee details."
+    },
+    "/chatSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ChatSession" },
+      "description": "PII-isolated live chat & voice conversation history; token-guarded visitor append, admin-only read/list/manage."
+    },
+    "/siteSettings/public": {
+      "schema": { "$ref": "#/entities/SiteSettingsPublic" },
+      "description": "Public footer social links and booking/assistant preferences; admin-only write."
+    },
+    "/siteSettings/privateIntegrations": {
+      "schema": { "$ref": "#/entities/SiteSettingsPrivate" },
+      "description": "Admin-only Google Meet/Zoom URLs, reminder rules, and Gemini model configuration."
+    }
+  }
+}
