@@ -141,7 +141,7 @@
       "properties": {
         "email": { "type": "string", "minLength": 5, "maxLength": 200 },
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "role": { "type": "string", "enum": ["admin", "editor"] },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "developer", "designer", "content_editor", "reviewer", "editor"] },
         "addedByUid": { "type": "string", "maxLength": 128 },
         "addedByEmail": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -414,7 +414,7 @@
       "description": "Admin-only non-secret AI provider configuration metadata (encrypted API keys remain strictly server-side and are never stored in Firestore).",
       "type": "object",
       "properties": {
-        "provider": { "type": "string", "enum": ["gemini", "openai", "anthropic", "deepseek", "openrouter", "groq", "custom"] },
+        "provider": { "type": "string", "enum": ["gemini", "openai", "anthropic", "deepseek", "openrouter", "groq", "mistral", "ollama", "custom"] },
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "enabled": { "type": "boolean" },
         "baseUrl": { "type": "string", "maxLength": 500 },
@@ -462,6 +462,7 @@
         "etag": { "type": "string", "maxLength": 120 },
         "operationsJson": { "type": "string", "minLength": 2, "maxLength": 200000 },
         "seoOverridesJson": { "type": "string", "minLength": 2, "maxLength": 32000 },
+        "runtimePagesJson": { "type": "string", "maxLength": 64000 },
         "updatedByUid": { "type": "string", "maxLength": 128 },
         "updatedByEmail": { "type": "string", "maxLength": 200 },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -508,6 +509,47 @@
         "publishedByUid",
         "publishedByEmail",
         "createdAt"
+      ]
+    },
+    "StudioWorkspace": {
+      "title": "StudioWorkspace",
+      "description": "Admin-only persistent AI Website Studio draft workspace mirror containing pending runtime operations, SEO overrides, runtime pages, and conversation metadata.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "published", "archived", "discarded"] },
+        "version": { "type": "number" },
+        "activePagePath": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "viewport": { "type": "string", "enum": ["desktop", "tablet", "mobile"] },
+        "modifiedPages": { "type": "array", "description": "Up to 30 modified route paths" },
+        "operationsJson": { "type": "string", "minLength": 2, "maxLength": 200000 },
+        "seoOverridesJson": { "type": "string", "minLength": 2, "maxLength": 32000 },
+        "runtimePagesJson": { "type": "string", "minLength": 2, "maxLength": 64000 },
+        "conversationJson": { "type": "string", "minLength": 2, "maxLength": 120000 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "projectId",
+        "name",
+        "status",
+        "version",
+        "activePagePath",
+        "viewport",
+        "modifiedPages",
+        "operationsJson",
+        "seoOverridesJson",
+        "runtimePagesJson",
+        "conversationJson",
+        "ownerUid",
+        "ownerEmail",
+        "createdAt",
+        "updatedAt"
       ]
     }
   },
@@ -575,6 +617,10 @@
     "/studioPublishingRecords/{releaseId}": {
       "schema": { "$ref": "#/entities/StudioPublishingRecord" },
       "description": "Immutable admin-only release history records for AI Website Studio publications and rollbacks."
+    },
+    "/studioWorkspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/StudioWorkspace" },
+      "description": "Admin-only persistent AI Website Studio draft workspaces; never publicly readable or writable."
     }
   }
 }

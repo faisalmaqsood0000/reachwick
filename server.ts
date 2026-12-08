@@ -82,17 +82,26 @@ import {
   validateRuntimeEditPlan,
 } from './server/studioRuntimeEngine.ts';
 import {
+  activateDraftWorkspace,
+  archiveDraftWorkspace,
+  createDraftWorkspace,
+  deleteDraftWorkspace,
   discardDraftWorkspace,
+  duplicateDraftWorkspace,
   getActiveDraftWorkspace,
   getActivePublishedBundle,
   getPublishingCenterOverview,
+  listDraftWorkspaces,
   readSafeRuntimeArtifact,
+  renameDraftWorkspace,
   saveDraftWorkspace,
   validateOperationsForPublishing,
 } from './server/runtimePublishingEngine.ts';
 import {
   appendAuditLog,
+  approveRejectSourcePatch,
   buildAuthorizedBackupDownload,
+  cancelBuildJob,
   checkAiUsageQuotaBeforeRequest,
   compareStoredRevisions,
   createDraftFromRevision,
@@ -100,14 +109,18 @@ import {
   executeSelectiveRecovery,
   executeUnifiedRuntimePublish,
   executeUnifiedRuntimeRollback,
+  exportBuildJobLogs,
   getAiUsageDashboardSummary,
   getAuditHistory,
   getBackupStorageSummary,
+  getBuildJobById,
   getEmergencyRecoveryStatus,
   getProductionBuildMetrics,
+  getSourceWorkspaceDiffs,
   getSourceWorkspaceState,
   getStoredRevisionBundle,
   getStudioGovernanceSettings,
+  listBuildJobs,
   listEditableSourceFiles,
   listUnifiedReleases,
   publishSourceWorkspaceWithCombinedBuild,
@@ -116,6 +129,7 @@ import {
   rollbackSourceCodeFromVerifiedArtifact,
   runControlledStagingFailureRecoveryTest,
   runSafeBackupCleanup,
+  runSourceWorkspaceValidation,
   setEmergencyDeploymentJobsDisabled,
   stageSourceWorkspacePatch,
   toggleBackupProtection,
@@ -125,11 +139,28 @@ import {
   updateStudioGovernanceSettings,
   verifyBackupIntegrity,
 } from './server/studioReleaseAndRecoveryEngine.ts';
+import {
+  getActualBuildConfiguration,
+  getExternalBuildWorkerStatus,
+  getHostingerAdapterStatus,
+  inspectApiContracts,
+  inspectComponentFile,
+  inspectProjectDependencies,
+  inspectWebsiteRoutes,
+  listProjectFilesSafe,
+  readAuthorizedSourceFile,
+  resolveVisualElementToSource,
+  searchSourceCodeSafe,
+  testHostingerAdapterConnection,
+  verifyLiveRelease,
+} from './server/studioSourceDevEngine.ts';
 import type {
   PageRuntimeSnapshot,
   RuntimeEditOperation,
   SelectiveRecoveryScope,
   SeoOverrideConfig,
+  StudioDevelopmentMode,
+  StudioRole,
 } from './src/types/runtimeEditing.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -175,6 +206,8 @@ const ALLOWED_PUBLIC_ROUTES = new Set([
   '/faq',
   '/contact',
   '/book-a-call',
+  '/privacy',
+  '/privacy-policy',
 ]);
 
 // Simple in-memory rate limiter for public AI/booking endpoints
@@ -202,58 +235,96 @@ function rateLimit(maxPerMinute: number) {
 
 interface AuthenticatedRequest extends Request {
   user?: DecodedIdToken;
+  adminRole?: StudioRole;
 }
 
-async function requireVerifiedAuth(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required. Please sign in to the ReachWick Admin panel.' });
-      return;
-    }
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (!token) {
-      res.status(401).json({ error: 'Missing authentication token.' });
-      return;
-    }
-    const decoded = await adminAuth.verifyIdToken(token);
-    if (!decoded.email || decoded.email_verified !== true) {
-      res.status(403).json({ error: 'A verified Google account email is required.' });
-      return;
-    }
-    req.user = decoded;
-    next();
-  } catch (err) {
-    console.error('Token verification failed:', err);
-    res.status(401).json({ error: 'Invalid or expired session token. Please sign in again.' });
-  }
+type StudioCapability =
+  | 'read_studio'
+  | 'runtime_edit'
+  | 'publish_runtime'
+  | 'source_dev'
+  | 'build_deploy'
+  | 'manage_ai_keys'
+  | 'manage_backups_recovery'
+  | 'manage_governance';
+
+const ROLE_CAPABILITIES: Record<StudioRole, ReadonlySet<StudioCapability>> = {
+  super_admin: new Set<StudioCapability>([
+    'read_studio',
+    'runtime_edit',
+    'publish_runtime',
+    'source_dev',
+    'build_deploy',
+    'manage_ai_keys',
+    'manage_backups_recovery',
+    'manage_governance',
+  ]),
+  admin: new Set<StudioCapability>([
+    'read_studio',
+    'runtime_edit',
+    'publish_runtime',
+    'source_dev',
+    'build_deploy',
+    'manage_ai_keys',
+    'manage_backups_recovery',
+    'manage_governance',
+  ]),
+  developer: new Set<StudioCapability>([
+    'read_studio',
+    'runtime_edit',
+    'publish_runtime',
+    'source_dev',
+    'build_deploy',
+  ]),
+  designer: new Set<StudioCapability>(['read_studio', 'runtime_edit']),
+  content_editor: new Set<StudioCapability>(['read_studio', 'runtime_edit']),
+  editor: new Set<StudioCapability>(['read_studio', 'runtime_edit']),
+  reviewer: new Set<StudioCapability>(['read_studio']),
+};
+
+function getCapabilitiesForRole(role: StudioRole): StudioCapability[] {
+  return Array.from(ROLE_CAPABILITIES[role] || ROLE_CAPABILITIES.reviewer);
 }
 
 const BOOTSTRAPPED_ADMIN_EMAIL = 'faisalmaqsood0000@gmail.com';
-const verifiedAdminCache = new Map<string, number>();
+const verifiedAdminCache = new Map<string, { role: StudioRole; expiresAt: number }>();
 
 function normalizeAdminEmailKey(email: string): string {
   return email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
 }
 
-async function isApprovedAdminAccount(email: string, idToken: string): Promise<boolean> {
+function normalizeStudioRole(raw: unknown): StudioRole {
+  if (
+    raw === 'super_admin' ||
+    raw === 'admin' ||
+    raw === 'developer' ||
+    raw === 'designer' ||
+    raw === 'content_editor' ||
+    raw === 'reviewer' ||
+    raw === 'editor'
+  ) {
+    return raw;
+  }
+  return 'content_editor';
+}
+
+async function resolveApprovedAdminAccount(
+  email: string,
+  idToken: string
+): Promise<{ approved: boolean; role: StudioRole }> {
   const normalized = email.trim().toLowerCase();
-  if (!normalized) return false;
-  if (normalized === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+  if (!normalized) return { approved: false, role: 'reviewer' };
+  if (normalized === BOOTSTRAPPED_ADMIN_EMAIL) return { approved: true, role: 'super_admin' };
 
   const envAdmins = (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  if (envAdmins.includes(normalized)) return true;
+  if (envAdmins.includes(normalized)) return { approved: true, role: 'admin' };
 
-  const cachedUntil = verifiedAdminCache.get(normalized);
-  if (cachedUntil && cachedUntil > Date.now()) {
-    return true;
+  const cached = verifiedAdminCache.get(normalized);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { approved: true, role: cached.role };
   }
 
   // Verify against Firestore /allowedAdmins/{emailKey} using the user's own verified ID token
@@ -271,15 +342,19 @@ async function isApprovedAdminAccount(email: string, idToken: string): Promise<b
         signal: controller.signal,
       });
       if (resp.ok) {
-        verifiedAdminCache.set(normalized, Date.now() + 60_000);
-        return true;
+        const docJson = (await resp.json()) as {
+          fields?: { role?: { stringValue?: string } };
+        };
+        const role = normalizeStudioRole(docJson?.fields?.role?.stringValue);
+        verifiedAdminCache.set(normalized, { role, expiresAt: Date.now() + 60_000 });
+        return { approved: true, role };
       }
-      return false;
+      return { approved: false, role: 'reviewer' };
     } finally {
       clearTimeout(timer);
     }
   } catch {
-    return false;
+    return { approved: false, role: 'reviewer' };
   }
 }
 
@@ -304,17 +379,41 @@ async function requireAdminAuth(
       res.status(403).json({ error: 'A verified Google account email is required.' });
       return;
     }
-    const approved = await isApprovedAdminAccount(decoded.email, token);
-    if (!approved) {
-      res.status(403).json({ error: 'Admin privileges are required to manage AI integrations.' });
+    const check = await resolveApprovedAdminAccount(decoded.email, token);
+    if (!check.approved) {
+      res.status(403).json({ error: 'Approved ReachWick admin privileges are required for this endpoint.' });
       return;
     }
     req.user = decoded;
+    req.adminRole = check.role;
     next();
   } catch (err) {
     console.error('Admin token verification failed:', err);
     res.status(401).json({ error: 'Invalid or expired session token. Please sign in again.' });
   }
+}
+
+function requireStudioPermission(capability: StudioCapability) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    const role: StudioRole = req.adminRole || 'reviewer';
+    const allowed = ROLE_CAPABILITIES[role]?.has(capability) ?? false;
+    if (!allowed) {
+      appendAuditLog({
+        action: 'security_setting_changed',
+        actor: req.user?.email || 'unknown',
+        status: 'denied',
+        summary: `RBAC denied capability '${capability}' for role '${role}' on ${req.method} ${req.path}`,
+      });
+      res.status(403).json({
+        ok: false,
+        error: `Insufficient role permissions: '${role}' cannot perform '${capability}'.`,
+        requiredCapability: capability,
+        currentRole: role,
+      });
+      return;
+    }
+    next();
+  };
 }
 
 function errorCategoryToHttpStatus(category?: ErrorCategory): number {
@@ -1827,7 +1926,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/bookings/send-reminder', requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/bookings/send-reminder', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const {
         kind = 'day_started',
@@ -1892,7 +1991,7 @@ async function startServer(): Promise<void> {
   // ------------------------------------------------------------------
   // Admin Integrations Runtime Sync & Diagnostics
   // ------------------------------------------------------------------
-  app.get('/api/integrations/status', requireVerifiedAuth, (_req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/integrations/status', requireAdminAuth, (_req: AuthenticatedRequest, res: Response) => {
     res.json({
       geminiConfigured: Boolean(readGeminiApiKey()),
       openaiConfigured: Boolean(readOpenAiApiKey()),
@@ -1920,7 +2019,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.post('/api/integrations/sync-runtime', requireVerifiedAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/integrations/sync-runtime', requireAdminAuth, requireStudioPermission('manage_ai_keys'), (req: AuthenticatedRequest, res: Response) => {
     try {
       const body = req.body as Partial<RuntimeIntegrationsConfig>;
       const provider =
@@ -2015,7 +2114,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/ai/test-connection', requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/ai/test-connection', requireAdminAuth, requireStudioPermission('manage_ai_keys'), async (req: AuthenticatedRequest, res: Response) => {
     const startedAt = Date.now();
     try {
       const {
@@ -2131,7 +2230,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/integrations/test-email', requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/integrations/test-email', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
     const adminEmail = req.user?.email;
     if (!adminEmail) {
       res.status(400).json({ error: 'Verified admin email not found.' });
@@ -2159,11 +2258,11 @@ async function startServer(): Promise<void> {
   // ------------------------------------------------------------------
   // Branded Email Templates, Automated Lead Notifications & Custom Dispatch
   // ------------------------------------------------------------------
-  app.get('/api/emails/templates', requireVerifiedAuth, (_req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/emails/templates', requireAdminAuth, (_req: AuthenticatedRequest, res: Response) => {
     res.json({ templates: emailTemplates });
   });
 
-  app.post('/api/emails/templates', requireVerifiedAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/emails/templates', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
     try {
       const { id, subject, kicker, heading, body, ctaLabel, ctaUrl, enabled } = req.body as Partial<BrandedEmailTemplate>;
       const targetIdx = emailTemplates.findIndex((t) => t.id === id);
@@ -2320,7 +2419,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/emails/send-custom', requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/emails/send-custom', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { to, subject, body, ctaLabel = '', ctaUrl = '' } = req.body as Record<string, unknown>;
       if (typeof to !== 'string' || !to.includes('@') || to.trim().length > 200) {
@@ -2378,7 +2477,7 @@ async function startServer(): Promise<void> {
   // Unified Gemini AI Writing Agent (Emails, Blogs, Projects, Voice Training)
   // Uses the SAME Gemini configuration as Voice & Chat Assistant
   // ------------------------------------------------------------------
-  app.post('/api/ai/write-email', requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/ai/write-email', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const {
         recipientName = '',
@@ -2457,7 +2556,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/ai/write-content', requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/ai/write-content', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { mode, topic = '', details = '', category = '' } = req.body as Record<string, unknown>;
       if (mode !== 'blog' && mode !== 'project' && mode !== 'voice_training' && mode !== 'email_template') {
@@ -2872,7 +2971,7 @@ async function startServer(): Promise<void> {
   // ------------------------------------------------------------------
   // Media Upload & Gemini Nano Banana 2.1 Routes
   // ------------------------------------------------------------------
-  app.post('/api/media/upload', requireVerifiedAuth, async (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/media/upload', requireAdminAuth, requireStudioPermission('runtime_edit'), async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { dataUrl } = req.body as { dataUrl?: unknown };
       if (typeof dataUrl !== 'string' || dataUrl.length < 30) {
@@ -2890,8 +2989,10 @@ async function startServer(): Promise<void> {
 
   app.post(
     '/api/ai/generate-image',
-    requireVerifiedAuth,
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
     async (req: AuthenticatedRequest, res: Response) => {
+      const started = Date.now();
       try {
         const { prompt, aspectRatio = '16:9', imageSize = '1K' } = req.body as {
           prompt?: unknown;
@@ -2901,6 +3002,12 @@ async function startServer(): Promise<void> {
 
         if (typeof prompt !== 'string' || prompt.trim().length < 5 || prompt.trim().length > 1500) {
           res.status(400).json({ error: 'Prompt must be between 5 and 1500 characters.' });
+          return;
+        }
+
+        const quota = checkAiUsageQuotaBeforeRequest();
+        if (!quota.ok) {
+          res.status(quota.status).json({ error: quota.error });
           return;
         }
 
@@ -2953,6 +3060,17 @@ async function startServer(): Promise<void> {
         }
 
         if (!imageData) {
+          recordAiUsageEvent({
+            provider: 'gemini',
+            model: 'gemini-nano-banana-2.1',
+            operation: 'image_generation',
+            inputTokens: Math.ceil(prompt.trim().length / 4),
+            outputTokens: 0,
+            usageSource: 'estimated',
+            durationMs: Date.now() - started,
+            ok: false,
+            errorCategory: 'no_image_returned',
+          });
           res.status(502).json({
             error: 'The model did not return an image for this prompt. Try refining your description.',
           });
@@ -2962,6 +3080,17 @@ async function startServer(): Promise<void> {
         const buffer = Buffer.from(imageData, 'base64');
         const saved = await saveImageBuffer(buffer, imageMime);
 
+        recordAiUsageEvent({
+          provider: 'gemini',
+          model: 'gemini-nano-banana-2.1',
+          operation: 'image_generation',
+          inputTokens: Math.ceil(prompt.trim().length / 4),
+          outputTokens: 1024,
+          usageSource: 'estimated',
+          durationMs: Date.now() - started,
+          ok: true,
+        });
+
         res.json({
           url: saved.url,
           mimeType: saved.mimeType,
@@ -2970,6 +3099,17 @@ async function startServer(): Promise<void> {
       } catch (err) {
         console.error('AI image generation failed:', err);
         const mapped = extractGeminiError(err);
+        recordAiUsageEvent({
+          provider: 'gemini',
+          model: 'gemini-nano-banana-2.1',
+          operation: 'image_generation',
+          inputTokens: 0,
+          outputTokens: 0,
+          usageSource: 'estimated',
+          durationMs: Date.now() - started,
+          ok: false,
+          errorCategory: `http_${mapped.status}`,
+        });
         res.status(mapped.status).json({ error: mapped.message });
       }
     }
@@ -2977,7 +3117,8 @@ async function startServer(): Promise<void> {
 
   app.post(
     '/api/ai/edit-image',
-    requireVerifiedAuth,
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         const {
@@ -3274,6 +3415,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/ai-integrations',
     requireAdminAuth,
+    requireStudioPermission('manage_ai_keys'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as {
@@ -3434,6 +3576,7 @@ async function startServer(): Promise<void> {
   app.put(
     '/api/ai-integrations/:id',
     requireAdminAuth,
+    requireStudioPermission('manage_ai_keys'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
       const id = String(req.params.id || '');
@@ -3499,6 +3642,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/ai-integrations/:id/disconnect',
     requireAdminAuth,
+    requireStudioPermission('manage_ai_keys'),
     rateLimit(30),
     async (req: AuthenticatedRequest, res: Response) => {
       const id = String(req.params.id || '');
@@ -3518,6 +3662,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/ai-integrations/:id/set-default',
     requireAdminAuth,
+    requireStudioPermission('manage_ai_keys'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
       const id = String(req.params.id || '');
@@ -3537,6 +3682,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/ai-integrations/:id/refresh-token',
     requireAdminAuth,
+    requireStudioPermission('manage_ai_keys'),
     rateLimit(20),
     async (req: AuthenticatedRequest, res: Response) => {
       const id = String(req.params.id || '');
@@ -3556,6 +3702,7 @@ async function startServer(): Promise<void> {
   app.patch(
     '/api/ai-integrations/:id/toggle',
     requireAdminAuth,
+    requireStudioPermission('manage_ai_keys'),
     rateLimit(40),
     (req: AuthenticatedRequest, res: Response) => {
       const id = String(req.params.id || '');
@@ -3589,6 +3736,7 @@ async function startServer(): Promise<void> {
   app.delete(
     '/api/ai-integrations/:id',
     requireAdminAuth,
+    requireStudioPermission('manage_ai_keys'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
       const id = String(req.params.id || '');
@@ -3921,12 +4069,16 @@ async function startServer(): Promise<void> {
       const snapshot: PageRuntimeSnapshot = {
         pagePath: typeof rawSnap.pagePath === 'string' ? rawSnap.pagePath.slice(0, 160) : '/',
         pageLabel: typeof rawSnap.pageLabel === 'string' ? rawSnap.pageLabel.slice(0, 120) : 'Home',
+        currentUrl: typeof rawSnap.currentUrl === 'string' ? rawSnap.currentUrl.slice(0, 300) : undefined,
         viewport:
           rawSnap.viewport === 'tablet' || rawSnap.viewport === 'mobile'
             ? rawSnap.viewport
             : 'desktop',
         sections: Array.isArray(rawSnap.sections) ? rawSnap.sections.slice(0, 28) : [],
         selectedElement: rawSnap.selectedElement || null,
+        selectedElements: Array.isArray(rawSnap.selectedElements)
+          ? rawSnap.selectedElements.slice(0, 12)
+          : undefined,
       };
 
       const attachmentsCheck = validateStudioAttachments(body.attachments);
@@ -3940,6 +4092,59 @@ async function startServer(): Promise<void> {
         .map((a) => `\n[Attached ${a.name}]:\n${(a.textContent || '').slice(0, 4000)}`)
         .join('');
 
+      const allowedScopes = new Set([
+        'element',
+        'multiple',
+        'component',
+        'section',
+        'page',
+        'global',
+        'website',
+      ]);
+      const modificationScope =
+        typeof body.modificationScope === 'string' && allowedScopes.has(body.modificationScope)
+          ? (body.modificationScope as 'element' | 'multiple' | 'component' | 'section' | 'page' | 'global' | 'website')
+          : undefined;
+
+      const gov = getStudioGovernanceSettings();
+      const requestedMode =
+        body.developmentMode === 'auto' || body.developmentMode === 'visual' || body.developmentMode === 'developer'
+          ? (body.developmentMode as StudioDevelopmentMode)
+          : gov.developmentMode || 'auto';
+
+      // Enforce Phase 9.1 Development Modes on the backend!
+      if (requestedMode === 'developer') {
+        const mapped = resolveVisualElementToSource({
+          pagePath: snapshot.pagePath,
+          elementId: snapshot.selectedElement?.id,
+          componentName: snapshot.selectedElement?.componentName,
+          textSnippet: snapshot.selectedElement?.textContent,
+        });
+        res.json({
+          ok: true,
+          routedEngine: 'source_code_development',
+          developmentMode: 'developer',
+          buildCount: 0,
+          sourceMapping: mapped,
+          plan: {
+            planId: `src-plan-${Date.now()}`,
+            classification: 'source_code_required',
+            summary:
+              'Developer Mode active: request routed directly to the Isolated Source Development Engine (0 production builds executed).',
+            rationale:
+              'In Developer Mode, modifications are prepared as reviewable source patches in the isolated workspace rather than runtime overlays.',
+            operations: [],
+            rejectedOperations: [],
+            affectedPages: [snapshot.pagePath],
+            affectedComponents: mapped.componentName ? [mapped.componentName] : [],
+            buildRequired: true,
+            sourceDevelopmentReason:
+              'Developer Mode explicitly routes requests to the Source-Code Development Engine.',
+          },
+        });
+        return;
+      }
+
       const quota = checkAiUsageQuotaBeforeRequest();
       if (!quota.ok) {
         res.status(quota.status).json({ ok: false, error: quota.error });
@@ -3947,6 +4152,11 @@ async function startServer(): Promise<void> {
       }
 
       const started = Date.now();
+      const activeWs = getActiveDraftWorkspace(
+        req.user?.email || 'admin',
+        req.user?.uid || '',
+        req.adminRole || 'reviewer'
+      );
       const result = await executeStudioRuntimeEdit({
         integrationId,
         model: typeof body.model === 'string' ? body.model.slice(0, 140) : undefined,
@@ -3956,6 +4166,12 @@ async function startServer(): Promise<void> {
         instruction: `${instruction.slice(0, 3000)}${docAppendix}`,
         history,
         snapshot,
+        modificationScope,
+        broaderScopeApproved: body.broaderScopeApproved === true,
+        attachments: attachmentsCheck.attachments,
+        pendingOperations: Array.isArray(body.pendingOperations)
+          ? (body.pendingOperations as RuntimeEditOperation[]).slice(0, 60)
+          : activeWs.operations,
       });
 
       const integrationRec = getAiIntegrationById(integrationId);
@@ -3972,11 +4188,22 @@ async function startServer(): Promise<void> {
       });
 
       if (result.ok) {
+        // Visual Mode blocks source-code escalations; Auto Mode prefers runtime and classifies unsupported ops as source development
+        if (requestedMode === 'visual' && result.plan.classification === 'source_code_required') {
+          res.status(422).json({
+            ok: false,
+            developmentMode: 'visual',
+            error:
+              'Visual Mode only allows zero-build runtime visual edits. Switch to Auto or Developer Mode to stage source-code modifications.',
+            plan: result.plan,
+          });
+          return;
+        }
         appendAuditLog({
           action: 'ai_modification_generated',
           actor: req.user?.email || 'admin',
           status: 'success',
-          summary: `AI generated ${result.plan.operations.length} runtime edit(s) on ${snapshot.pagePath} (${result.plan.classification})`,
+          summary: `AI generated ${result.plan.operations.length} runtime edit(s) on ${snapshot.pagePath} (${result.plan.classification}, mode=${requestedMode})`,
           metadata: {
             operationsCount: result.plan.operations.length,
             buildRequired: result.plan.classification === 'source_code_required',
@@ -3996,7 +4223,14 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      res.json(result);
+      res.json({
+        ...result,
+        developmentMode: requestedMode,
+        routedEngine:
+          result.plan.classification === 'source_code_required'
+            ? 'source_code_development'
+            : 'runtime_visual',
+      });
     }
   );
 
@@ -4040,6 +4274,7 @@ async function startServer(): Promise<void> {
       publishedAt: bundle.publishedAt,
       operations: bundle.operations,
       seoOverrides: bundle.seoOverrides,
+      runtimePages: bundle.runtimePages || [],
       etag: bundle.etag,
     });
   });
@@ -4083,6 +4318,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/recovery/restore',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4108,6 +4344,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/recovery/deployment-jobs',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4145,14 +4382,18 @@ async function startServer(): Promise<void> {
     requireAdminAuth,
     rateLimit(60),
     (req: AuthenticatedRequest, res: Response) => {
-      const workspace = getActiveDraftWorkspace(req.user?.email || 'admin');
-      res.json({ ok: true, workspace });
+      const email = req.user?.email || 'admin';
+      const role = req.adminRole || 'reviewer';
+      const workspace = getActiveDraftWorkspace(email, req.user?.uid || '', role);
+      const list = listDraftWorkspaces(email, role);
+      res.json({ ok: true, workspace, workspaces: list.workspaces });
     }
   );
 
   app.put(
     '/api/studio/workspace',
     requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
     rateLimit(60),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4162,28 +4403,209 @@ async function startServer(): Promise<void> {
       const seoOverrides = Array.isArray(body.seoOverrides)
         ? (body.seoOverrides as SeoOverrideConfig[])
         : [];
+      const runtimePages = Array.isArray(body.runtimePages) ? body.runtimePages : undefined;
+      const undoStack = Array.isArray(body.undoStack)
+        ? (body.undoStack as RuntimeEditOperation[][])
+        : undefined;
+      const redoStack = Array.isArray(body.redoStack)
+        ? (body.redoStack as RuntimeEditOperation[][])
+        : undefined;
+      const conversationHistory = Array.isArray(body.conversationHistory)
+        ? body.conversationHistory
+        : undefined;
+      const workspaceId =
+        typeof body.workspaceId === 'string' && body.workspaceId.trim()
+          ? body.workspaceId.trim().slice(0, 100)
+          : undefined;
       const name = typeof body.name === 'string' ? body.name.slice(0, 120) : undefined;
       const baseRevision =
         typeof body.baseRevision === 'number' ? body.baseRevision : undefined;
+      const expectedVersion =
+        typeof body.expectedVersion === 'number' ? body.expectedVersion : undefined;
+      const email = req.user?.email || 'admin';
+      const role = req.adminRole || 'reviewer';
 
-      const saved = saveDraftWorkspace({
-        adminEmail: req.user?.email || 'admin',
-        name,
-        operations,
-        seoOverrides,
-        baseRevision,
-      });
-      res.json({ ok: true, workspace: saved });
+      try {
+        const saved = saveDraftWorkspace({
+          workspaceId,
+          adminEmail: email,
+          ownerUid: req.user?.uid || '',
+          actorRole: role,
+          name,
+          operations,
+          seoOverrides,
+          runtimePages: runtimePages as never,
+          undoStack,
+          redoStack,
+          conversationHistory: conversationHistory as never,
+          baseRevision,
+          expectedVersion,
+        });
+        const list = listDraftWorkspaces(email, role);
+        res.json({ ok: true, workspace: saved, workspaces: list.workspaces });
+      } catch (err) {
+        const conflictErr = err as Error & { statusCode?: number; latestWorkspace?: unknown };
+        if (conflictErr.statusCode === 403) {
+          res.status(403).json({ ok: false, error: conflictErr.message });
+          return;
+        }
+        if (conflictErr.statusCode === 409) {
+          res.status(409).json({
+            ok: false,
+            conflict: true,
+            error: conflictErr.message,
+            latestWorkspace: conflictErr.latestWorkspace,
+          });
+          return;
+        }
+        res.status(500).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to save draft workspace.',
+        });
+      }
     }
   );
 
   app.delete(
     '/api/studio/workspace',
     requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
-      const workspace = discardDraftWorkspace(req.user?.email || 'admin');
-      res.json({ ok: true, workspace });
+      const email = req.user?.email || 'admin';
+      const role = req.adminRole || 'reviewer';
+      const workspace = discardDraftWorkspace(email, role);
+      const list = listDraftWorkspaces(email, role);
+      res.json({ ok: true, workspace, workspaces: list.workspaces });
+    }
+  );
+
+  // Multi-workspace CRUD endpoints (Phase 7.1)
+  app.get(
+    '/api/studio/workspaces',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const list = listDraftWorkspaces(req.user?.email || 'admin', req.adminRole || 'reviewer');
+      res.json({ ok: true, ...list });
+    }
+  );
+
+  app.post(
+    '/api/studio/workspaces',
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
+      const created = createDraftWorkspace({
+        name: name || `Draft Workspace ${new Date().toLocaleDateString('en-US')}`,
+        adminEmail: req.user?.email || 'admin',
+        ownerUid: req.user?.uid || '',
+        actorRole: req.adminRole || 'reviewer',
+        activate: body.activate !== false,
+      });
+      res.status(201).json({ ok: true, ...created });
+    }
+  );
+
+  app.patch(
+    '/api/studio/workspaces/:id',
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const name = typeof body.name === 'string' ? body.name : '';
+      const result = renameDraftWorkspace(
+        String(req.params.id || ''),
+        name,
+        req.user?.email || 'admin',
+        req.adminRole || 'reviewer'
+      );
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/workspaces/:id/activate',
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = activateDraftWorkspace(
+        String(req.params.id || ''),
+        req.user?.email || 'admin',
+        req.adminRole || 'reviewer'
+      );
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/workspaces/:id/duplicate',
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = duplicateDraftWorkspace(
+        String(req.params.id || ''),
+        req.user?.email || 'admin',
+        req.user?.uid || '',
+        req.adminRole || 'reviewer'
+      );
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/workspaces/:id/archive',
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = archiveDraftWorkspace(
+        String(req.params.id || ''),
+        req.user?.email || 'admin',
+        req.adminRole || 'reviewer'
+      );
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.delete(
+    '/api/studio/workspaces/:id',
+    requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = deleteDraftWorkspace(
+        String(req.params.id || ''),
+        req.user?.email || 'admin',
+        req.adminRole || 'reviewer'
+      );
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
     }
   );
 
@@ -4194,7 +4616,11 @@ async function startServer(): Promise<void> {
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
       const published = getActivePublishedBundle();
-      const ws = getActiveDraftWorkspace(req.user?.email || 'admin');
+      const ws = getActiveDraftWorkspace(
+        req.user?.email || 'admin',
+        req.user?.uid || '',
+        req.adminRole || 'reviewer'
+      );
       const ops = Array.isArray(body.operations)
         ? (body.operations as RuntimeEditOperation[])
         : ws.operations;
@@ -4216,6 +4642,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/publish',
     requireAdminAuth,
+    requireStudioPermission('publish_runtime'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4242,6 +4669,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/publish/rollback',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4334,6 +4762,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/releases/draft-from-revision',
     requireAdminAuth,
+    requireStudioPermission('runtime_edit'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4358,10 +4787,11 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/releases/selective-recovery',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
-      const targetRevision = Number(body.targetRevision);
+      const targetRevision = Number.isFinite(Number(body.targetRevision)) ? Number(body.targetRevision) : 0;
       const allowedScopes: SelectiveRecoveryScope[] = [
         'page',
         'section',
@@ -4371,6 +4801,7 @@ async function startServer(): Promise<void> {
         'footer',
         'navigation',
         'property',
+        'operation',
         'source_file',
       ];
       if (
@@ -4387,6 +4818,8 @@ async function startServer(): Promise<void> {
         pagePath: typeof body.pagePath === 'string' ? body.pagePath : undefined,
         targetId: typeof body.targetId === 'string' ? body.targetId : undefined,
         propertyName: typeof body.propertyName === 'string' ? body.propertyName : undefined,
+        sourceReleaseId: typeof body.sourceReleaseId === 'string' ? body.sourceReleaseId : undefined,
+        filePath: typeof body.filePath === 'string' ? body.filePath : undefined,
         applyMode: body.applyMode === 'publish_direct' ? 'publish_direct' : 'draft',
         explicitApproval: body.explicitApproval === true,
         adminEmail: req.user?.email || 'admin',
@@ -4402,6 +4835,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/releases/source-rollback',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(10),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4434,6 +4868,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/backups/manual',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(15),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4462,6 +4897,7 @@ async function startServer(): Promise<void> {
   app.patch(
     '/api/studio/backups/:backupId/protect',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4481,6 +4917,7 @@ async function startServer(): Promise<void> {
   app.put(
     '/api/studio/backups/policy',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4505,6 +4942,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/backups/cleanup',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(10),
     (req: AuthenticatedRequest, res: Response) => {
       const result = runSafeBackupCleanup(req.user?.email || 'admin');
@@ -4515,6 +4953,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/recovery/test-staging',
     requireAdminAuth,
+    requireStudioPermission('manage_backups_recovery'),
     rateLimit(10),
     (req: AuthenticatedRequest, res: Response) => {
       const result = runControlledStagingFailureRecoveryTest(req.user?.email || 'admin');
@@ -4551,6 +4990,7 @@ async function startServer(): Promise<void> {
   app.put(
     '/api/studio/governance',
     requireAdminAuth,
+    requireStudioPermission('manage_governance'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4571,11 +5011,27 @@ async function startServer(): Promise<void> {
   app.put(
     '/api/studio/ai-usage/limits',
     requireAdminAuth,
+    requireStudioPermission('manage_governance'),
     rateLimit(20),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
       const limits = updateAiUsageLimits(body, req.user?.email || 'admin');
       res.json({ ok: true, limits });
+    }
+  );
+
+  app.get(
+    '/api/studio/rbac/me',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const role: StudioRole = req.adminRole || 'reviewer';
+      res.json({
+        ok: true,
+        email: req.user?.email || '',
+        role,
+        capabilities: getCapabilitiesForRole(role),
+      });
     }
   );
 
@@ -4601,19 +5057,190 @@ async function startServer(): Promise<void> {
     }
   );
 
+  // Phase 9.4 — Real AI Source Development Tools
+  app.get(
+    '/api/studio/source-workspace/tools/files',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const subdir = typeof req.query.subdir === 'string' ? req.query.subdir : undefined;
+      res.json(listProjectFilesSafe(subdir));
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/tools/search',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(40),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const result = searchSourceCodeSafe(typeof body.query === 'string' ? body.query : '', {
+        caseSensitive: body.caseSensitive === true,
+        maxMatches: typeof body.maxMatches === 'number' ? body.maxMatches : 50,
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/tools/read',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const result = readAuthorizedSourceFile(
+        typeof body.filePath === 'string' ? body.filePath : '',
+        typeof body.startLine === 'number' ? body.startLine : undefined,
+        typeof body.endLine === 'number' ? body.endLine : undefined
+      );
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/tools/inspect-component',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const result = inspectComponentFile(typeof body.filePath === 'string' ? body.filePath : '');
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/studio/source-workspace/tools/dependencies',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json(inspectProjectDependencies());
+    }
+  );
+
+  app.get(
+    '/api/studio/source-workspace/tools/routes',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json(inspectWebsiteRoutes());
+    }
+  );
+
+  app.get(
+    '/api/studio/source-workspace/tools/api-contracts',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json(inspectApiContracts());
+    }
+  );
+
+  // Phase 9.5 — Visual-to-Source Mapping
+  app.post(
+    '/api/studio/source-workspace/map-element',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const result = resolveVisualElementToSource({
+        pagePath: typeof body.pagePath === 'string' ? body.pagePath : '/',
+        elementId: typeof body.elementId === 'string' ? body.elementId : undefined,
+        componentName: typeof body.componentName === 'string' ? body.componentName : undefined,
+        textSnippet: typeof body.textSnippet === 'string' ? body.textSnippet : undefined,
+      });
+      res.json({ ok: true, mapping: result });
+    }
+  );
+
   app.post(
     '/api/studio/source-workspace/patch',
     requireAdminAuth,
+    requireStudioPermission('source_dev'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
       const filePath = typeof body.filePath === 'string' ? body.filePath : '';
       const proposedContent = typeof body.proposedContent === 'string' ? body.proposedContent : '';
       const summary = typeof body.summary === 'string' ? body.summary : '';
+      const changeType =
+        body.changeType === 'create' ||
+        body.changeType === 'modify' ||
+        body.changeType === 'rename' ||
+        body.changeType === 'delete'
+          ? body.changeType
+          : undefined;
       const result = stageSourceWorkspacePatch({
         filePath,
         proposedContent,
         summary,
+        changeType,
+        renamedFrom: typeof body.renamedFrom === 'string' ? body.renamedFrom : undefined,
+        expectedBaseFileChecksum:
+          typeof body.expectedBaseFileChecksum === 'string' ? body.expectedBaseFileChecksum : undefined,
+        adminEmail: req.user?.email || 'admin',
+      });
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/studio/source-workspace/diff',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, ...getSourceWorkspaceDiffs(req.user?.email || 'admin') });
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/validate',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(15),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const result = await runSourceWorkspaceValidation(req.user?.email || 'admin');
+      res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/studio/source-workspace/patches/:patchId/decision',
+    requireAdminAuth,
+    requireStudioPermission('source_dev'),
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const decision =
+        body.decision === 'approved' || body.decision === 'rejected' || body.decision === 'pending'
+          ? body.decision
+          : 'pending';
+      const result = approveRejectSourcePatch({
+        patchId: String(req.params.patchId || ''),
+        decision,
+        approveSensitive: body.approveSensitive === true,
         adminEmail: req.user?.email || 'admin',
       });
       if (!result.ok) {
@@ -4627,6 +5254,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/source-workspace/history',
     requireAdminAuth,
+    requireStudioPermission('source_dev'),
     rateLimit(30),
     (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4643,6 +5271,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/studio/source-workspace/publish',
     requireAdminAuth,
+    requireStudioPermission('build_deploy'),
     rateLimit(5),
     async (req: AuthenticatedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
@@ -4655,6 +5284,115 @@ async function startServer(): Promise<void> {
         return;
       }
       res.json(result);
+    }
+  );
+
+  // Phase 10 — Real Build Configuration, Persistent Jobs, Hostinger Adapter & Live Verification
+  app.get(
+    '/api/studio/build/config',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, config: getActualBuildConfiguration() });
+    }
+  );
+
+  app.get(
+    '/api/studio/build/jobs',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const limit = Number(req.query.limit) || 30;
+      res.json({
+        ok: true,
+        jobs: listBuildJobs(limit),
+        buildMetrics: getProductionBuildMetrics(),
+      });
+    }
+  );
+
+  app.get(
+    '/api/studio/build/jobs/:jobId',
+    requireAdminAuth,
+    rateLimit(60),
+    (req: AuthenticatedRequest, res: Response) => {
+      const job = getBuildJobById(String(req.params.jobId || ''));
+      if (!job) {
+        res.status(404).json({ ok: false, error: 'Build job not found.' });
+        return;
+      }
+      res.json({ ok: true, job });
+    }
+  );
+
+  app.post(
+    '/api/studio/build/jobs/:jobId/cancel',
+    requireAdminAuth,
+    requireStudioPermission('build_deploy'),
+    rateLimit(20),
+    (req: AuthenticatedRequest, res: Response) => {
+      const result = cancelBuildJob(String(req.params.jobId || ''), req.user?.email || 'admin');
+      if (!result.ok) {
+        res.status(result.status).json(result);
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/studio/build/jobs/:jobId/export',
+    requireAdminAuth,
+    rateLimit(30),
+    (req: AuthenticatedRequest, res: Response) => {
+      const exp = exportBuildJobLogs(String(req.params.jobId || ''));
+      if (!exp.ok) {
+        res.status(exp.status).json(exp);
+        return;
+      }
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${exp.fileName}"`);
+      res.send(exp.content);
+    }
+  );
+
+  app.get(
+    '/api/studio/deployment/hostinger/status',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, hostinger: getHostingerAdapterStatus() });
+    }
+  );
+
+  app.post(
+    '/api/studio/deployment/hostinger/test',
+    requireAdminAuth,
+    requireStudioPermission('build_deploy'),
+    rateLimit(10),
+    async (_req: AuthenticatedRequest, res: Response) => {
+      const result = await testHostingerAdapterConnection();
+      res.status(result.ok ? 200 : 422).json(result);
+    }
+  );
+
+  app.get(
+    '/api/studio/deployment/worker/status',
+    requireAdminAuth,
+    rateLimit(60),
+    (_req: AuthenticatedRequest, res: Response) => {
+      res.json({ ok: true, worker: getExternalBuildWorkerStatus() });
+    }
+  );
+
+  app.post(
+    '/api/studio/releases/verify-live',
+    requireAdminAuth,
+    rateLimit(15),
+    async (_req: AuthenticatedRequest, res: Response) => {
+      const baseUrl = `http://127.0.0.1:${PORT}`;
+      const report = await verifyLiveRelease(baseUrl);
+      res.json(report);
     }
   );
 

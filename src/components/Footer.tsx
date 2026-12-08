@@ -269,9 +269,12 @@ export function Footer() {
           <p>
             © {new Date().getFullYear()} ReachWick · {AGENCY_CONTACT.locationsShort}
           </p>
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-6">
+            <Link to="/privacy" className="hover:text-white transition-colors">
+              Privacy Policy
+            </Link>
             <Link to="/faq" className="hover:text-white transition-colors">
-              Privacy &amp; FAQs
+              FAQs
             </Link>
             <Link to="/contact" className="hover:text-white transition-colors">
               Contact Desk

@@ -1053,16 +1053,18 @@ export async function syncAiIntegrationMetadataToFirestore(
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.email) return;
-  const legacyAllowedProviders = new Set([
+  const allowedProviders = new Set([
     'gemini',
     'openai',
     'anthropic',
     'deepseek',
     'openrouter',
     'groq',
+    'mistral',
+    'ollama',
     'custom',
   ]);
-  if (!legacyAllowedProviders.has(item.provider)) return;
+  if (!allowedProviders.has(item.provider)) return;
   const safeStatus =
     item.connectionStatus === 'disconnected' ? 'untested' : item.connectionStatus;
   const safeKeySource =
@@ -1111,12 +1113,14 @@ export async function syncPublishedRuntimeToFirestore(bundle: {
   etag: string;
   operations: unknown[];
   seoOverrides: unknown[];
+  runtimePages?: unknown[];
 }): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.email) return;
   try {
     const serializedOps = JSON.stringify(bundle.operations || []).slice(0, 200000);
     const serializedSeo = JSON.stringify(bundle.seoOverrides || []).slice(0, 32000);
+    const serializedPages = JSON.stringify(bundle.runtimePages || []).slice(0, 64000);
     await setDoc(doc(db, 'publishedRuntime', 'active'), {
       schemaVersion: 1,
       revision: Math.max(0, Math.round(bundle.revision || 0)),
@@ -1125,6 +1129,7 @@ export async function syncPublishedRuntimeToFirestore(bundle: {
       etag: (bundle.etag || '').slice(0, 120),
       operationsJson: serializedOps,
       seoOverridesJson: serializedSeo,
+      runtimePagesJson: serializedPages,
       updatedByUid: user.uid,
       updatedByEmail: user.email.slice(0, 200),
       updatedAt: serverTimestamp(),
@@ -1142,6 +1147,7 @@ export async function fetchPublishedRuntimeFromFirestore(): Promise<{
   publishedBy: string;
   operations: never[];
   seoOverrides: never[];
+  runtimePages: never[];
   etag: string;
 } | null> {
   try {
@@ -1156,6 +1162,7 @@ export async function fetchPublishedRuntimeFromFirestore(): Promise<{
       publishedBy: 'system',
       operations: typeof d.operationsJson === 'string' ? JSON.parse(d.operationsJson) : [],
       seoOverrides: typeof d.seoOverridesJson === 'string' ? JSON.parse(d.seoOverridesJson) : [],
+      runtimePages: typeof d.runtimePagesJson === 'string' ? JSON.parse(d.runtimePagesJson) : [],
       etag: typeof d.etag === 'string' ? d.etag : '',
     };
   } catch {
@@ -1194,6 +1201,70 @@ export async function recordPublishingHistoryToFirestore(record: {
     console.warn('Non-blocking studioPublishingRecords Firestore mirror warning:', err);
   }
 }
+
+export async function syncStudioWorkspaceToFirestore(workspace: {
+  id: string;
+  projectId?: string;
+  name: string;
+  status?: 'active' | 'published' | 'archived' | 'discarded';
+  version?: number;
+  activePagePath: string;
+  viewport: 'desktop' | 'tablet' | 'mobile';
+  modifiedPages?: string[];
+  operations: unknown[];
+  seoOverrides: unknown[];
+  runtimePages?: unknown[];
+  conversationHistory?: unknown[];
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) return;
+  const safeId = (workspace.id || 'ws-primary').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
+  const docRef = doc(db, 'studioWorkspaces', safeId);
+  try {
+    const existingSnap = await getDoc(docRef);
+    const payload = {
+      workspaceId: safeId,
+      projectId: (workspace.projectId || 'reachwick-main').slice(0, 80),
+      name: (workspace.name || 'Primary Website Draft').slice(0, 120),
+      status: workspace.status || 'active',
+      version: Math.max(1, Math.round(workspace.version || 1)),
+      activePagePath: (workspace.activePagePath || '/').slice(0, 200),
+      viewport: workspace.viewport || 'desktop',
+      modifiedPages: (workspace.modifiedPages || []).slice(0, 30),
+      operationsJson: JSON.stringify(workspace.operations || []).slice(0, 200000),
+      seoOverridesJson: JSON.stringify(workspace.seoOverrides || []).slice(0, 32000),
+      runtimePagesJson: JSON.stringify(workspace.runtimePages || []).slice(0, 64000),
+      conversationJson: JSON.stringify((workspace.conversationHistory || []).slice(-60)).slice(0, 120000),
+      updatedAt: serverTimestamp(),
+    };
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        projectId: payload.projectId,
+        name: payload.name,
+        status: payload.status,
+        version: payload.version,
+        activePagePath: payload.activePagePath,
+        viewport: payload.viewport,
+        modifiedPages: payload.modifiedPages,
+        operationsJson: payload.operationsJson,
+        seoOverridesJson: payload.seoOverridesJson,
+        runtimePagesJson: payload.runtimePagesJson,
+        conversationJson: payload.conversationJson,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ...payload,
+        ownerUid: user.uid,
+        ownerEmail: user.email.slice(0, 200),
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Non-blocking studioWorkspaces Firestore mirror warning:', err);
+  }
+}
+
 
 
 

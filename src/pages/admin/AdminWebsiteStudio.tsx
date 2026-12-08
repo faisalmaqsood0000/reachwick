@@ -56,11 +56,14 @@ import { ThemeSelect, type ThemeSelectOption } from '../../components/ThemeSelec
 import { PublishingCentreModal } from '../../components/admin/PublishingCentreModal';
 import { StudioComponentNavigator } from '../../components/admin/StudioComponentNavigator';
 import { auth } from '../../lib/firebase';
+import { syncStudioWorkspaceToFirestore } from '../../lib/cmsService';
 import {
   applyRuntimeOperationsToDocument,
   applySeoOverridesToDocument,
+  detectResponsiveLayoutIssues,
   ensureElementRuntimeId,
   extractPageRuntimeSnapshot,
+  type ResponsiveLayoutIssue,
 } from '../../lib/runtimeDomEngine';
 import type {
   AiIntegrationRecord,
@@ -72,12 +75,16 @@ import type {
 } from '../../types/cms';
 import type {
   DraftChangeBatch,
+  ModificationScope,
+  PersistedConversationMessage,
   PublishedRuntimeBundle,
   PublishingCenterOverview,
+  RuntimeCreatedPageConfig,
   RuntimeEditOperation,
   RuntimeEditPlan,
   SeoOverrideConfig,
   StudioDraftWorkspace,
+  StudioWorkspaceSummary,
 } from '../../types/runtimeEditing';
 
 type PreviewViewport = 'desktop' | 'tablet' | 'mobile' | 'custom';
@@ -765,17 +772,34 @@ export function AdminWebsiteStudio({
     initialUiPrefs.studioMode || 'visual_edit'
   );
   const [publishedBundle, setPublishedBundle] = useState<PublishedRuntimeBundle | null>(null);
+  const [activeWorkspace, setActiveWorkspace] = useState<StudioDraftWorkspace | null>(null);
+  const [workspacesList, setWorkspacesList] = useState<StudioWorkspaceSummary[]>([]);
+  const [showWorkspaceManager, setShowWorkspaceManager] = useState<boolean>(false);
+  const [newWorkspaceName, setNewWorkspaceName] = useState<string>('');
   const [committedDraftOps, setCommittedDraftOps] = useState<RuntimeEditOperation[]>([]);
   const [seoOverrides, setSeoOverrides] = useState<SeoOverrideConfig[]>([]);
+  const [runtimePages, setRuntimePages] = useState<RuntimeCreatedPageConfig[]>([]);
   const [undoStack, setUndoStack] = useState<RuntimeEditOperation[][]>([]);
   const [redoStack, setRedoStack] = useState<RuntimeEditOperation[][]>([]);
   const [pendingBatch, setPendingBatch] = useState<DraftChangeBatch | null>(null);
+  const [broaderApprovalPending, setBroaderApprovalPending] = useState<{
+    instruction: string;
+    reason: string;
+    outOfScopeOps: RuntimeEditOperation[];
+  } | null>(null);
+  const [modificationScope, setModificationScope] = useState<ModificationScope>('element');
+  const [contextPanelExpanded, setContextPanelExpanded] = useState<boolean>(false);
+  const [responsiveIssues, setResponsiveIssues] = useState<ResponsiveLayoutIssue[]>([]);
   const [showBeforeOriginal, setShowBeforeOriginal] = useState<boolean>(false);
   const [showPendingDrawer, setShowPendingDrawer] = useState<boolean>(false);
   const [publishingModalOpen, setPublishingModalOpen] = useState<boolean>(false);
   const [savingDraft, setSavingDraft] = useState<boolean>(false);
   const [draftSavedNotice, setDraftSavedNotice] = useState<string>('');
+  const [saveError, setSaveError] = useState<string>('');
+  const [versionConflictWorkspace, setVersionConflictWorkspace] =
+    useState<StudioDraftWorkspace | null>(null);
   const workspaceHydratedRef = useRef<boolean>(false);
+  const lastSavedHashRef = useRef<string>('');
 
   // Connected AI Integrations & Studio Preferences state
   const [integrations, setIntegrations] = useState<AiIntegrationRecord[]>([]);
@@ -1299,6 +1323,45 @@ export function AdminWebsiteStudio({
     return () => window.clearTimeout(timer);
   }, [selectedIntegrationId, selectedModel, intelligenceLevel]);
 
+  const hydrateWorkspaceState = useCallback(
+    (ws: StudioDraftWorkspace, allWorkspaces?: StudioWorkspaceSummary[]) => {
+      setActiveWorkspace(ws);
+      if (Array.isArray(allWorkspaces)) setWorkspacesList(allWorkspaces);
+      setCommittedDraftOps(ws.operations || []);
+      setSeoOverrides(ws.seoOverrides || []);
+      setRuntimePages(ws.runtimePages || []);
+      setUndoStack(Array.isArray(ws.undoStack) ? ws.undoStack : []);
+      setRedoStack(Array.isArray(ws.redoStack) ? ws.redoStack : []);
+      setVersionConflictWorkspace(null);
+      setSaveError('');
+      if (Array.isArray(ws.conversationHistory) && ws.conversationHistory.length > 0) {
+        const restored: ChatMessage[] = ws.conversationHistory.map((m) => ({
+          id: m.id,
+          role: m.role,
+          text: m.text,
+          timestamp: m.timestamp,
+          pagePath: m.pagePath || '/',
+          viewport: (m.viewport as PreviewViewport) || 'desktop',
+          providerLabel: m.providerLabel,
+          model: m.model,
+          intelligenceLevel: m.intelligenceLevel as IntelligenceLevel | undefined,
+        }));
+        setMessages(restored);
+      }
+      lastSavedHashRef.current = JSON.stringify({
+        id: ws.id,
+        ops: ws.operations || [],
+        seo: ws.seoOverrides || [],
+        pages: ws.runtimePages || [],
+        undoLen: (ws.undoStack || []).length,
+        redoLen: (ws.redoStack || []).length,
+        msgLen: (ws.conversationHistory || []).length,
+      });
+      workspaceHydratedRef.current = true;
+    },
+    []
+  );
+
   // Hydrate persistent Studio draft workspace & active published baseline on mount
   const loadPublishingOverview = useCallback(async () => {
     try {
@@ -1311,26 +1374,62 @@ export function AdminWebsiteStudio({
       const data = (await res.json()) as PublishingCenterOverview & { ok?: boolean };
       if (!data.ok) return;
       setPublishedBundle(data.published);
-      setCommittedDraftOps(data.workspace.operations || []);
-      setSeoOverrides(data.workspace.seoOverrides || []);
-      workspaceHydratedRef.current = true;
+      hydrateWorkspaceState(data.workspace, data.workspaces);
     } catch {
       // Non-blocking hydration
     }
-  }, []);
+  }, [hydrateWorkspaceState]);
 
   useEffect(() => {
     void loadPublishingOverview();
   }, [loadPublishingOverview]);
 
+  const serializeConversationForSave = useCallback(
+    (msgs: ChatMessage[]): PersistedConversationMessage[] =>
+      msgs
+        .filter((m) => !m.isStreaming && m.text.trim().length > 0)
+        .slice(-60)
+        .map((m) => ({
+          id: m.id,
+          role: m.role,
+          text: m.text.slice(0, 4000),
+          timestamp: m.timestamp,
+          pagePath: m.pagePath,
+          viewport: m.viewport,
+          providerLabel: m.providerLabel,
+          model: m.model,
+          intelligenceLevel: m.intelligenceLevel,
+          selectedTargetLabel: m.selectedTarget?.name,
+          attachments: m.attachments?.map((a) => ({
+            name: a.name,
+            kind: a.kind,
+            mimeType: a.mimeType,
+            sizeBytes: a.sizeBytes,
+          })),
+        })),
+    []
+  );
+
   const persistDraftWorkspace = useCallback(
-    async (overrideOps?: RuntimeEditOperation[], overrideSeo?: SeoOverrideConfig[]): Promise<boolean> => {
+    async (
+      overrideOps?: RuntimeEditOperation[],
+      overrideSeo?: SeoOverrideConfig[],
+      overrideRuntimePages?: RuntimeCreatedPageConfig[],
+      forceSkipVersionCheck = false
+    ): Promise<boolean> => {
       setSavingDraft(true);
+      setSaveError('');
       try {
         const token = await auth.currentUser?.getIdToken();
-        if (!token) return false;
+        if (!token) {
+          setSaveError('Admin session required to save draft.');
+          return false;
+        }
         const opsToSave = overrideOps ?? committedDraftOps;
         const seoToSave = overrideSeo ?? seoOverrides;
+        const pagesToSave = overrideRuntimePages ?? runtimePages;
+        const serializedHistory = serializeConversationForSave(messages);
+
         const res = await fetch('/api/studio/workspace', {
           method: 'PUT',
           headers: {
@@ -1338,40 +1437,218 @@ export function AdminWebsiteStudio({
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
+            workspaceId: activeWorkspace?.id,
             operations: opsToSave,
             seoOverrides: seoToSave,
+            runtimePages: pagesToSave,
+            undoStack,
+            redoStack,
+            conversationHistory: serializedHistory,
             baseRevision: publishedBundle?.revision ?? 0,
+            expectedVersion: forceSkipVersionCheck ? undefined : activeWorkspace?.version,
           }),
         });
-        if (!res.ok) return false;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          conflict?: boolean;
+          error?: string;
+          workspace?: StudioDraftWorkspace;
+          latestWorkspace?: StudioDraftWorkspace;
+          workspaces?: StudioWorkspaceSummary[];
+        };
+        if (res.status === 409 && data.conflict && data.latestWorkspace) {
+          setVersionConflictWorkspace(data.latestWorkspace);
+          setSaveError(data.error || 'Concurrent workspace conflict detected.');
+          return false;
+        }
+        if (!res.ok || !data.ok || !data.workspace) {
+          setSaveError(data.error || `Save failed (HTTP ${res.status}).`);
+          return false;
+        }
+        setActiveWorkspace(data.workspace);
+        if (Array.isArray(data.workspaces)) setWorkspacesList(data.workspaces);
         if (overrideSeo) setSeoOverrides(overrideSeo);
-        setDraftSavedNotice('Draft saved');
+        if (overrideRuntimePages) setRuntimePages(overrideRuntimePages);
+        setVersionConflictWorkspace(null);
+        void syncStudioWorkspaceToFirestore({
+          id: data.workspace.id,
+          projectId: data.workspace.projectId,
+          name: data.workspace.name,
+          status: data.workspace.status,
+          version: data.workspace.version,
+          activePagePath: liveIframePath || selectedPath,
+          viewport: resolvedResponsiveViewport,
+          modifiedPages: data.workspace.modifiedPages,
+          operations: opsToSave,
+          seoOverrides: seoToSave,
+          runtimePages: pagesToSave,
+          conversationHistory: serializedHistory,
+        });
+        lastSavedHashRef.current = JSON.stringify({
+          id: data.workspace.id,
+          ops: opsToSave,
+          seo: seoToSave,
+          pages: pagesToSave,
+          undoLen: undoStack.length,
+          redoLen: redoStack.length,
+          msgLen: serializedHistory.length,
+        });
+        setDraftSavedNotice('Saved');
         window.setTimeout(() => setDraftSavedNotice(''), 2200);
         return true;
-      } catch {
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : 'Network error while saving draft.');
         return false;
       } finally {
         setSavingDraft(false);
       }
     },
-    [committedDraftOps, seoOverrides, publishedBundle?.revision]
+    [
+      activeWorkspace?.id,
+      activeWorkspace?.version,
+      committedDraftOps,
+      seoOverrides,
+      runtimePages,
+      undoStack,
+      redoStack,
+      messages,
+      publishedBundle?.revision,
+      serializeConversationForSave,
+      liveIframePath,
+      selectedPath,
+      resolvedResponsiveViewport,
+    ]
+  );
+
+  // Debounced autosave with duplicate-write suppression (Phase 7.3)
+  useEffect(() => {
+    if (!workspaceHydratedRef.current || isSending || versionConflictWorkspace) return;
+    const serializedHistory = serializeConversationForSave(messages);
+    const currentHash = JSON.stringify({
+      id: activeWorkspace?.id || 'ws-primary-draft',
+      ops: committedDraftOps,
+      seo: seoOverrides,
+      pages: runtimePages,
+      undoLen: undoStack.length,
+      redoLen: redoStack.length,
+      msgLen: serializedHistory.length,
+    });
+    if (currentHash === lastSavedHashRef.current) return;
+    const timer = window.setTimeout(() => {
+      void persistDraftWorkspace();
+    }, 750);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeWorkspace?.id,
+    committedDraftOps,
+    seoOverrides,
+    runtimePages,
+    undoStack.length,
+    redoStack.length,
+    messages,
+    isSending,
+    versionConflictWorkspace,
+    persistDraftWorkspace,
+    serializeConversationForSave,
+  ]);
+
+  // Keep active modification scope aligned with inspector selection mode unless user picked global/website
+  useEffect(() => {
+    if (modificationScope === 'global' || modificationScope === 'website') return;
+    if (selectedElements.length > 1) {
+      setModificationScope('multiple');
+    } else if (selectedElement?.isSharedGlobal) {
+      setModificationScope('global');
+    } else if (selectedElement) {
+      setModificationScope(selectionScope);
+    } else {
+      setModificationScope('page');
+    }
+  }, [selectedElements.length, selectedElement, selectionScope]);
+
+  // Multi-workspace CRUD handlers (Phase 7.1)
+  const handleCreateWorkspace = useCallback(async () => {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return;
+    const res = await fetch('/api/studio/workspaces', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: newWorkspaceName.trim() || `Workspace ${workspacesList.length + 1}` }),
+    });
+    const data = (await res.json()) as { ok?: boolean; workspace?: StudioDraftWorkspace; workspaces?: StudioWorkspaceSummary[] };
+    if (res.ok && data.ok && data.workspace) {
+      setNewWorkspaceName('');
+      setPendingBatch(null);
+      setMessages(createInitialMessages(liveIframePath || selectedPath));
+      hydrateWorkspaceState(data.workspace, data.workspaces);
+    }
+  }, [newWorkspaceName, workspacesList.length, liveIframePath, selectedPath, hydrateWorkspaceState]);
+
+  const handleWorkspaceAction = useCallback(
+    async (
+      workspaceId: string,
+      action: 'activate' | 'duplicate' | 'archive' | 'delete' | 'rename',
+      name?: string
+    ) => {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) return;
+      let res: Response;
+      if (action === 'delete') {
+        res = await fetch(`/api/studio/workspaces/${encodeURIComponent(workspaceId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } else if (action === 'rename') {
+        res = await fetch(`/api/studio/workspaces/${encodeURIComponent(workspaceId)}`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
+      } else {
+        res = await fetch(`/api/studio/workspaces/${encodeURIComponent(workspaceId)}/${action}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        workspace?: StudioDraftWorkspace;
+        activeWorkspace?: StudioDraftWorkspace;
+        workspaces?: StudioWorkspaceSummary[];
+      };
+      const nextWs = data.workspace || data.activeWorkspace;
+      if (res.ok && data.ok && nextWs) {
+        setPendingBatch(null);
+        if (!nextWs.conversationHistory || nextWs.conversationHistory.length === 0) {
+          setMessages(createInitialMessages(liveIframePath || selectedPath));
+        }
+        hydrateWorkspaceState(nextWs, data.workspaces);
+      }
+    },
+    [liveIframePath, selectedPath, hydrateWorkspaceState]
   );
 
   const handleDiscardDraftWorkspace = useCallback(async () => {
     const token = await auth.currentUser?.getIdToken();
     if (!token) return;
-    await fetch('/api/studio/workspace', {
+    const res = await fetch('/api/studio/workspace', {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
-    setCommittedDraftOps([]);
-    setSeoOverrides([]);
+    const data = (await res.json()) as { ok?: boolean; workspace?: StudioDraftWorkspace; workspaces?: StudioWorkspaceSummary[] };
     setPendingBatch(null);
-    setUndoStack([]);
-    setRedoStack([]);
-  }, []);
+    if (res.ok && data.ok && data.workspace) {
+      hydrateWorkspaceState(data.workspace, data.workspaces);
+    } else {
+      setCommittedDraftOps([]);
+      setSeoOverrides([]);
+      setRuntimePages([]);
+      setUndoStack([]);
+      setRedoStack([]);
+    }
+  }, [hydrateWorkspaceState]);
 
-  // Re-apply live published + draft + pending visual edits inside isolated preview iframe
+  // Re-apply live published + draft + pending visual edits inside isolated preview iframe & run responsive diagnostics
   useEffect(() => {
     const doc = iframeRef.current?.contentDocument;
     if (!doc || !doc.body) return;
@@ -1386,8 +1663,9 @@ export function AdminWebsiteStudio({
     ];
     const pageForRender = liveIframePath || selectedPath;
     const applyAll = () => {
-      if (!iframeRef.current?.contentDocument?.body) return;
-      applyRuntimeOperationsToDocument(iframeRef.current.contentDocument, {
+      const targetDoc = iframeRef.current?.contentDocument;
+      if (!targetDoc?.body) return;
+      applyRuntimeOperationsToDocument(targetDoc, {
         pagePath: pageForRender,
         viewport: resolvedResponsiveViewport,
         operations: mergedOps,
@@ -1395,17 +1673,19 @@ export function AdminWebsiteStudio({
         useRealMediaQueries: false,
       });
       if (!showBeforeOriginal) {
-        applySeoOverridesToDocument(iframeRef.current.contentDocument, pageForRender, mergedSeo);
+        applySeoOverridesToDocument(targetDoc, pageForRender, mergedSeo);
       }
+      setResponsiveIssues(detectResponsiveLayoutIssues(targetDoc, viewport));
     };
     applyAll();
-    const t = window.setTimeout(applyAll, 320);
+    const t = window.setTimeout(applyAll, 340);
     return () => window.clearTimeout(t);
   }, [
     frameReadyTick,
     liveIframePath,
     selectedPath,
     resolvedResponsiveViewport,
+    viewport,
     showBeforeOriginal,
     publishedBundle,
     committedDraftOps,
@@ -1413,19 +1693,45 @@ export function AdminWebsiteStudio({
     seoOverrides,
   ]);
 
-  // Apply, Reject, Undo, Redo, Reset Selected Element handlers
+  // Apply, Reject, Undo, Redo, Selective Revert handlers
   const handleApplyPendingBatch = useCallback(() => {
     if (!pendingBatch) return;
     const nextOps = [...committedDraftOps, ...pendingBatch.operations];
+    // Extract any updateSeo / createRuntimePage ops into workspace state
+    const nextSeo = [...seoOverrides];
+    const nextPages = [...runtimePages];
+    for (const op of pendingBatch.operations) {
+      if (op.modificationType === 'updateSeo') {
+        const idx = nextSeo.findIndex((s) => s.pagePath === op.targetPageId);
+        if (idx >= 0) {
+          nextSeo[idx] = { ...nextSeo[idx], [op.propertyName]: op.proposedValue };
+        } else {
+          nextSeo.push({ pagePath: op.targetPageId, [op.propertyName]: op.proposedValue } as SeoOverrideConfig);
+        }
+      } else if (op.modificationType === 'createRuntimePage') {
+        try {
+          const parsed = JSON.parse(op.proposedValue) as RuntimeCreatedPageConfig;
+          const pIdx = nextPages.findIndex((p) => p.slug === parsed.slug);
+          if (pIdx >= 0) nextPages[pIdx] = parsed;
+          else nextPages.push(parsed);
+        } catch {
+          // Ignore
+        }
+      }
+    }
     setUndoStack((prev) => [...prev.slice(-24), committedDraftOps]);
     setRedoStack([]);
     setCommittedDraftOps(nextOps);
+    setSeoOverrides(nextSeo);
+    setRuntimePages(nextPages);
     setPendingBatch(null);
-    void persistDraftWorkspace(nextOps);
-  }, [pendingBatch, committedDraftOps, persistDraftWorkspace]);
+    setBroaderApprovalPending(null);
+    void persistDraftWorkspace(nextOps, nextSeo, nextPages);
+  }, [pendingBatch, committedDraftOps, seoOverrides, runtimePages, persistDraftWorkspace]);
 
   const handleRejectPendingBatch = useCallback(() => {
     setPendingBatch(null);
+    setBroaderApprovalPending(null);
   }, []);
 
   const handleUndoDraft = useCallback(() => {
@@ -1447,6 +1753,36 @@ export function AdminWebsiteStudio({
     setPendingBatch(null);
     void persistDraftWorkspace(next);
   }, [redoStack, committedDraftOps, persistDraftWorkspace]);
+
+  const handleRevertOperation = useCallback(
+    (opId: string) => {
+      const filtered = committedDraftOps.filter((op) => op.id !== opId);
+      if (filtered.length === committedDraftOps.length) return;
+      setUndoStack((prev) => [...prev.slice(-24), committedDraftOps]);
+      setRedoStack([]);
+      setCommittedDraftOps(filtered);
+      void persistDraftWorkspace(filtered);
+    },
+    [committedDraftOps, persistDraftWorkspace]
+  );
+
+  const handleRevertCurrentPage = useCallback(() => {
+    const clean = (liveIframePath || selectedPath).replace(/\/+$/, '') || '/';
+    const filteredOps = committedDraftOps.filter(
+      (op) => ((op.targetPageId || '/').replace(/\/+$/, '') || '/') !== clean
+    );
+    const filteredSeo = seoOverrides.filter(
+      (s) => ((s.pagePath || '/').replace(/\/+$/, '') || '/') !== clean
+    );
+    if (filteredOps.length === committedDraftOps.length && filteredSeo.length === seoOverrides.length) {
+      return;
+    }
+    setUndoStack((prev) => [...prev.slice(-24), committedDraftOps]);
+    setRedoStack([]);
+    setCommittedDraftOps(filteredOps);
+    setSeoOverrides(filteredSeo);
+    void persistDraftWorkspace(filteredOps, filteredSeo);
+  }, [liveIframePath, selectedPath, committedDraftOps, seoOverrides, persistDraftWorkspace]);
 
   const handleResetSelectedElement = useCallback(() => {
     const domEl = selectedDomRef.current;
@@ -2567,7 +2903,9 @@ export function AdminWebsiteStudio({
               activePagePath,
               activePageLabel,
               resolvedResponsiveViewport,
-              selectedDomRef.current
+              selectedDomRef.current,
+              selectedDomListRef.current,
+              committedDraftOps
             )
           : {
               pagePath: activePagePath,
@@ -2590,6 +2928,8 @@ export function AdminWebsiteStudio({
             instruction: trimmed,
             history: historyForApi,
             snapshot,
+            modificationScope,
+            pendingOperations: committedDraftOps,
             attachments: outgoingAttachments.length > 0 ? outgoingAttachments : undefined,
           }),
         });
@@ -2627,6 +2967,18 @@ export function AdminWebsiteStudio({
         }
 
         const plan = data.plan;
+        if (plan.requiresBroaderApproval && plan.outOfScopeOperations && plan.outOfScopeOperations.length > 0) {
+          setBroaderApprovalPending({
+            instruction: trimmed,
+            reason:
+              plan.broaderApprovalReason ||
+              'Proposed edits affect elements outside your current selection scope.',
+            outOfScopeOps: plan.outOfScopeOperations,
+          });
+        } else {
+          setBroaderApprovalPending(null);
+        }
+
         if (plan.operations.length > 0) {
           setPendingBatch({
             batchId: `batch-${Date.now()}`,
@@ -2646,13 +2998,16 @@ export function AdminWebsiteStudio({
           plan.summary || plan.explanation,
           '',
           `Build status: ${plan.buildStatusLabel}`,
+          plan.requiresBroaderApproval && plan.broaderApprovalReason
+            ? `Scope Guard: ${plan.broaderApprovalReason}`
+            : undefined,
           plan.operations.length > 0
             ? `Live draft preview updated (${plan.operations.length} validated runtime change(s)). Use Apply Changes or Reject Changes below.`
             : plan.unsupportedReasons && plan.unsupportedReasons.length > 0
             ? `Unsupported for direct runtime editing: ${plan.unsupportedReasons.join(' ')}`
             : plan.explanation,
         ]
-          .filter((l) => l !== undefined)
+          .filter((l): l is string => l !== undefined)
           .join('\n');
 
         setMessages((prev) =>
@@ -3089,20 +3444,39 @@ export function AdminWebsiteStudio({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setShowWorkspaceManager((v) => !v)}
+                  title="Manage Draft Workspaces"
+                  className="h-8 px-2.5 rounded-lg border border-[#E3E6EC] bg-white text-xs font-semibold text-[#101114] hover:border-[#101114] whitespace-nowrap cursor-pointer"
+                >
+                  {activeWorkspace?.name ? activeWorkspace.name.slice(0, 18) : 'Workspaces'}
+                  {workspacesList.length > 1 ? ` (${workspacesList.length})` : ''}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowPendingDrawer((v) => !v)}
                   className="h-8 px-2.5 rounded-lg border border-[#E3E6EC] bg-white text-xs font-semibold text-[#101114] hover:border-[#101114] whitespace-nowrap cursor-pointer"
                 >
-                  Review Changes ({committedDraftOps.length + seoOverrides.length})
+                  Review Changes ({committedDraftOps.length + seoOverrides.length + runtimePages.length})
                 </button>
                 <button
                   type="button"
                   disabled={savingDraft}
                   onClick={() => void persistDraftWorkspace()}
                   title="Save Draft Workspace (Ctrl+S)"
-                  className="h-8 px-2.5 rounded-lg border border-[#E3E6EC] bg-white text-xs font-semibold text-[#101114] hover:border-[#101114] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                    saveError
+                      ? 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100'
+                      : 'border-[#E3E6EC] bg-white text-[#101114] hover:border-[#101114]'
+                  }`}
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>{draftSavedNotice || 'Save Draft'}</span>
+                  <span>
+                    {savingDraft
+                      ? 'Saving...'
+                      : saveError
+                      ? 'Retry Save'
+                      : draftSavedNotice || 'Save Draft'}
+                  </span>
                 </button>
                 {onOpenVersionHistory && (
                   <button
@@ -3122,9 +3496,9 @@ export function AdminWebsiteStudio({
                 >
                   <Rocket className="w-3.5 h-3.5" />
                   <span>Publish</span>
-                  {committedDraftOps.length + seoOverrides.length > 0 && (
+                  {committedDraftOps.length + seoOverrides.length + runtimePages.length > 0 && (
                     <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-white/20">
-                      {committedDraftOps.length + seoOverrides.length}
+                      {committedDraftOps.length + seoOverrides.length + runtimePages.length}
                     </span>
                   )}
                 </button>
@@ -3144,34 +3518,225 @@ export function AdminWebsiteStudio({
           </div>
         )}
 
-        {/* Pending Changes Summary Bar (when toggled) */}
+        {/* Save Failure / Concurrent Edit Conflict Banner (Phase 7.3) */}
+        {(saveError || versionConflictWorkspace) && !isFullScreenPreview && (
+          <div className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-900 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span className="font-semibold truncate">{saveError}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {versionConflictWorkspace ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => hydrateWorkspaceState(versionConflictWorkspace)}
+                    className="px-2.5 py-1 rounded-md bg-white border border-red-300 font-bold text-red-800 hover:bg-red-100 cursor-pointer"
+                  >
+                    Reload Latest (v{versionConflictWorkspace.version})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void persistDraftWorkspace(undefined, undefined, undefined, true)}
+                    className="px-2.5 py-1 rounded-md bg-red-700 text-white font-bold hover:bg-red-800 cursor-pointer"
+                  >
+                    Keep Mine &amp; Save
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void persistDraftWorkspace()}
+                  className="px-2.5 py-1 rounded-md bg-white border border-red-300 font-bold text-red-800 hover:bg-red-100 cursor-pointer"
+                >
+                  Retry Save
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Persistent Multi-Workspace Manager Strip (Phase 7.1) */}
+        {showWorkspaceManager && !isFullScreenPreview && (
+          <div className="bg-[#F8FAFC] border-b border-[#E5E7EB] px-4 sm:px-6 py-2.5 space-y-2 text-xs shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold text-[#101114]">Draft Workspaces</span>
+                <span className="text-[#555B66]">
+                  Active: <strong>{activeWorkspace?.name || 'Primary'}</strong> (v{activeWorkspace?.version ?? 1} · base rev v{activeWorkspace?.baseRevision ?? 0})
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newWorkspaceName}
+                  onChange={(e) => setNewWorkspaceName(e.target.value)}
+                  placeholder="New workspace name..."
+                  className="h-7 px-2.5 rounded-lg border border-[#D5D9E0] bg-white text-xs text-[#101114] w-44"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleCreateWorkspace()}
+                  className="h-7 px-2.5 rounded-lg bg-[#101114] text-white font-bold hover:bg-[#FF1935] cursor-pointer"
+                >
+                  + Create
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowWorkspaceManager(false)}
+                  aria-label="Close workspace manager"
+                  className="p-1 text-[#555B66] hover:text-[#101114] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {workspacesList.map((ws) => (
+                <div
+                  key={ws.id}
+                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border ${
+                    ws.isActive
+                      ? 'bg-white border-[#101114] shadow-xs'
+                      : 'bg-white/70 border-[#E5E7EB]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void handleWorkspaceAction(ws.id, 'activate')}
+                    className="font-semibold text-[#101114] hover:text-[#FF1935] cursor-pointer text-left"
+                  >
+                    {ws.name}
+                  </button>
+                  <span className="font-mono text-[10px] text-[#555B66]">
+                    {ws.operationsCount} ops · {ws.status}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleWorkspaceAction(ws.id, 'duplicate')}
+                    title="Duplicate workspace"
+                    className="text-[10px] font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    Copy
+                  </button>
+                  {ws.status !== 'archived' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleWorkspaceAction(ws.id, 'archive')}
+                      title="Archive workspace"
+                      className="text-[10px] font-semibold text-amber-700 hover:underline cursor-pointer"
+                    >
+                      Archive
+                    </button>
+                  )}
+                  {workspacesList.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleWorkspaceAction(ws.id, 'delete')}
+                      title="Delete workspace"
+                      className="text-[10px] font-semibold text-red-700 hover:underline cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Broader-Scope Approval Bar (Phase 5.3) */}
+        {broaderApprovalPending && !isFullScreenPreview && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span className="font-semibold">{broaderApprovalPending.reason}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const combined = [
+                    ...(pendingBatch?.operations || []),
+                    ...broaderApprovalPending.outOfScopeOps,
+                  ];
+                  setPendingBatch({
+                    batchId: pendingBatch?.batchId || `batch-${Date.now()}`,
+                    instruction: broaderApprovalPending.instruction,
+                    pagePath: activePagePath,
+                    createdAt: new Date().toISOString(),
+                    providerLabel: activeIntegration?.name || 'AI Studio',
+                    model: selectedModel || activeIntegration?.defaultModel || 'studio',
+                    classification: 'runtime_supported',
+                    buildStatusLabel: 'No production build required.',
+                    summary: `Approved broader-scope modifications (${combined.length} total ops).`,
+                    operations: combined,
+                  });
+                  setBroaderApprovalPending(null);
+                }}
+                className="px-2.5 py-1 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-800 cursor-pointer"
+              >
+                Approve Broader Scope (+{broaderApprovalPending.outOfScopeOps.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBroaderApprovalPending(null)}
+                className="px-2 py-1 rounded-md bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+              >
+                Keep Narrow Scope
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Pending Changes Summary Bar with Selective Per-Op / Per-Element / Per-Page Revert (Phase 7.7) */}
         {showPendingDrawer && !isFullScreenPreview && (
           <div className="bg-white border-b border-[#E5E7EB] px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="font-extrabold text-[#101114]">
-                Pending Draft Changes ({committedDraftOps.length} edits, {seoOverrides.length} SEO):
+                Pending Draft ({committedDraftOps.length} edits, {seoOverrides.length} SEO, {runtimePages.length} pages):
               </span>
-              {committedDraftOps.length === 0 && seoOverrides.length === 0 ? (
+              {committedDraftOps.length === 0 && seoOverrides.length === 0 && runtimePages.length === 0 ? (
                 <span className="text-[#555B66]">No uncommitted visual edits yet.</span>
               ) : (
-                committedDraftOps.slice(0, 6).map((op) => (
+                committedDraftOps.slice(0, 8).map((op) => (
                   <span
                     key={op.id}
-                    className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F1F3F6] text-[#101114]"
+                    className="inline-flex items-center gap-1 font-mono text-[11px] px-2 py-0.5 rounded bg-[#F1F3F6] text-[#101114]"
                   >
-                    {op.targetElementId}.{op.propertyName} ({op.responsiveScope})
+                    <span>
+                      {op.targetPageId} · {op.targetElementId}.{op.propertyName} ({op.responsiveScope})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRevertOperation(op.id)}
+                      title="Revert this modification"
+                      aria-label={`Revert ${op.propertyName}`}
+                      className="text-red-600 hover:text-red-800 font-bold cursor-pointer ml-0.5"
+                    >
+                      ×
+                    </button>
                   </span>
                 ))
               )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 shrink-0">
               {selectedElement && (
                 <button
                   type="button"
                   onClick={handleResetSelectedElement}
                   className="text-xs font-semibold text-red-700 hover:underline cursor-pointer"
                 >
-                  Reset Selected Element
+                  Revert Element
+                </button>
+              )}
+              {committedDraftOps.some((op) => op.targetPageId === activePagePath) && (
+                <button
+                  type="button"
+                  onClick={handleRevertCurrentPage}
+                  className="text-xs font-semibold text-amber-700 hover:underline cursor-pointer"
+                >
+                  Revert Page ({activePagePath})
                 </button>
               )}
               <button
@@ -3349,10 +3914,23 @@ export function AdminWebsiteStudio({
                     </span>
                   )}
                 </div>
-                <span className="font-mono text-[11px] text-[#555B66] tabular-nums whitespace-nowrap shrink-0">
-                  {interactionMode === 'select' ? 'Inspect' : 'Browse'} · {activeViewport.label} ·{' '}
-                  {activeViewport.dimensions}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {responsiveIssues.length > 0 && (
+                    <span
+                      title={responsiveIssues.map((i) => i.message).join(' | ')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold text-[10px]"
+                    >
+                      <AlertTriangle className="w-3 h-3 text-amber-700" />
+                      <span>
+                        {responsiveIssues.length} layout {responsiveIssues.length === 1 ? 'warning' : 'warnings'}
+                      </span>
+                    </span>
+                  )}
+                  <span className="font-mono text-[11px] text-[#555B66] tabular-nums whitespace-nowrap">
+                    {interactionMode === 'select' ? 'Inspect' : 'Browse'} · {activeViewport.label} ·{' '}
+                    {activeViewport.dimensions}
+                  </span>
+                </div>
               </div>
 
               {/* Live Existing Website Frame */}
@@ -3857,10 +4435,24 @@ export function AdminWebsiteStudio({
                 )}
               </div>
 
-              {/* Live Selected Element Context Panel */}
+              {/* Expandable Active Context Summary & Modification Scope Panel (Phase 5.3 & 5.4) */}
               <div className="px-3.5 py-2.5 bg-[#F8FAFC]">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-xs font-bold text-[#101114]">Selected Element</span>
+                  <button
+                    type="button"
+                    onClick={() => setContextPanelExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#101114] cursor-pointer"
+                  >
+                    <span>Active Context</span>
+                    <span className="font-mono text-[10px] font-semibold text-[#555B66]">
+                      (~{Math.ceil((2800 + committedDraftOps.length * 140 + (selectedElement ? 900 : 0)) / 4)} tokens est.)
+                    </span>
+                    {contextPanelExpanded ? (
+                      <ChevronUp className="w-3 h-3 text-[#555B66]" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3 text-[#555B66]" />
+                    )}
+                  </button>
                   {selectedElement && (
                     <button
                       type="button"
@@ -3868,10 +4460,50 @@ export function AdminWebsiteStudio({
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#555B66] hover:text-[#101114] transition-colors cursor-pointer"
                     >
                       <X className="w-3 h-3" />
-                      <span>Clear</span>
+                      <span>Clear Selection</span>
                     </button>
                   )}
                 </div>
+
+                {contextPanelExpanded && (
+                  <div className="mb-2 p-2 rounded-lg bg-white border border-[#E2E8F0] space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#555B66]">Modification Scope</span>
+                      <select
+                        aria-label="AI modification scope"
+                        value={modificationScope}
+                        onChange={(e) => setModificationScope(e.target.value as ModificationScope)}
+                        className="h-6 px-1.5 rounded border border-[#CBD5E1] bg-[#F8FAFC] text-[11px] font-semibold text-[#101114]"
+                      >
+                        <option value="element">Single Element</option>
+                        <option value="multiple">Multiple Elements</option>
+                        <option value="component">Component</option>
+                        <option value="section">Section</option>
+                        <option value="page">Complete Page</option>
+                        <option value="global">Global Shared</option>
+                        <option value="website">Full Website</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center justify-between text-[#555B66]">
+                      <span>Page / Viewport</span>
+                      <span className="font-mono text-[#101114]">
+                        {activePagePath} · {resolvedResponsiveViewport}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#555B66]">
+                      <span>Pending Draft Context</span>
+                      <span className="font-mono text-[#101114]">
+                        {committedDraftOps.length} ops · {seoOverrides.length} SEO
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#555B66]">
+                      <span>Estimated Context Size</span>
+                      <span className="font-mono text-[#101114]">
+                        ~{2800 + committedDraftOps.length * 140 + (selectedElement ? 900 : 0)} chars (estimated)
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {selectedElement ? (
                   <div className="space-y-2">

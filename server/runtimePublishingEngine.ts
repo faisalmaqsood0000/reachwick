@@ -3,15 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   ClassifiedModification,
+  PersistedConversationMessage,
   PrePublishValidationReport,
   PublishedRuntimeBundle,
   PublishingCenterOverview,
   PublishingEventLog,
   PublishingHistoryRecord,
+  RuntimeCreatedPageConfig,
   RuntimeEditOperation,
   RuntimeModificationCategory,
   SeoOverrideConfig,
   StudioDraftWorkspace,
+  StudioWorkspaceSummary,
   ValidationCheckItem,
 } from '../src/types/runtimeEditing.ts';
 import {
@@ -32,6 +35,7 @@ const REVISIONS_DIR = path.resolve(PUBLISHING_DATA_DIR, 'revisions');
 const BACKUPS_DIR = path.resolve(PUBLISHING_DATA_DIR, 'backups');
 const ACTIVE_PUBLISHED_FILE = path.resolve(PUBLISHING_DATA_DIR, 'active-published.json');
 const ACTIVE_WORKSPACE_FILE = path.resolve(PUBLISHING_DATA_DIR, 'active-workspace.json');
+const WORKSPACES_REGISTRY_FILE = path.resolve(PUBLISHING_DATA_DIR, 'workspaces.json');
 const HISTORY_FILE = path.resolve(PUBLISHING_DATA_DIR, 'publishing-history.json');
 
 // Hostinger-compatible validated public runtime artifacts directory
@@ -115,6 +119,7 @@ function computeEtag(bundle: Omit<PublishedRuntimeBundle, 'etag'>): string {
         releaseId: bundle.releaseId,
         operations: bundle.operations,
         seoOverrides: bundle.seoOverrides,
+        runtimePages: bundle.runtimePages || [],
       })
     )
     .digest('hex')
@@ -131,22 +136,246 @@ function createInitialPublishedBundle(): PublishedRuntimeBundle {
     publishedBy: 'system',
     operations: [],
     seoOverrides: [],
+    runtimePages: [],
   };
   return { ...base, etag: computeEtag(base) };
 }
 
-function createInitialWorkspace(baseRevision: number, adminEmail = 'admin'): StudioDraftWorkspace {
+function computeModifiedPages(
+  operations: RuntimeEditOperation[],
+  seoOverrides: SeoOverrideConfig[],
+  runtimePages: RuntimeCreatedPageConfig[]
+): string[] {
+  const pages = new Set<string>();
+  for (const op of operations) {
+    if (op.targetElementId.startsWith('site-navbar') || op.targetElementId.startsWith('site-footer')) {
+      pages.add('Global (Header / Footer)');
+    } else if (op.modificationType === 'updateDesignToken') {
+      pages.add('Global (Design Tokens)');
+    } else {
+      pages.add((op.targetPageId || '/').replace(/\/+$/, '') || '/');
+    }
+  }
+  for (const seo of seoOverrides) {
+    if (seo.pagePath) pages.add((seo.pagePath || '/').replace(/\/+$/, '') || '/');
+  }
+  for (const rp of runtimePages) {
+    if (rp.slug) pages.add(rp.slug);
+  }
+  return Array.from(pages);
+}
+
+function normalizeWorkspaceRecord(
+  raw: Partial<StudioDraftWorkspace>,
+  fallbackRevision: number,
+  fallbackAdminEmail = 'admin'
+): StudioDraftWorkspace {
+  const now = new Date().toISOString();
+  const operations = Array.isArray(raw.operations) ? raw.operations.slice(0, 400) : [];
+  const seoOverrides = Array.isArray(raw.seoOverrides) ? raw.seoOverrides.slice(0, 50) : [];
+  const runtimePages = Array.isArray(raw.runtimePages) ? raw.runtimePages.slice(0, 20) : [];
+  const undoStack = Array.isArray(raw.undoStack) ? raw.undoStack.slice(-30) : [];
+  const redoStack = Array.isArray(raw.redoStack) ? raw.redoStack.slice(-30) : [];
+  const conversationHistory = Array.isArray(raw.conversationHistory)
+    ? raw.conversationHistory.slice(-80)
+    : [];
+  const buildRequired = operations.some((op) => op.buildRequirement === 'source_code_required');
+  const status =
+    raw.status === 'active' ||
+    raw.status === 'published' ||
+    raw.status === 'archived' ||
+    raw.status === 'discarded'
+      ? raw.status
+      : 'active';
+
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : 'ws-primary-draft',
+    name:
+      typeof raw.name === 'string' && raw.name.trim()
+        ? raw.name.trim().slice(0, 120)
+        : 'Primary Studio Draft Workspace',
+    projectId:
+      typeof raw.projectId === 'string' && raw.projectId.trim()
+        ? raw.projectId.trim()
+        : 'reachwick-main',
+    ownerUid: typeof raw.ownerUid === 'string' ? raw.ownerUid : '',
+    ownerEmail:
+      typeof raw.ownerEmail === 'string' && raw.ownerEmail.trim()
+        ? raw.ownerEmail.trim()
+        : raw.updatedByEmail || fallbackAdminEmail,
+    baseRevision: typeof raw.baseRevision === 'number' ? raw.baseRevision : fallbackRevision,
+    version: typeof raw.version === 'number' && raw.version >= 1 ? Math.floor(raw.version) : 1,
+    status,
+    operations,
+    seoOverrides,
+    runtimePages,
+    modifiedPages: computeModifiedPages(operations, seoOverrides, runtimePages),
+    buildRequired,
+    undoStack,
+    redoStack,
+    conversationHistory,
+    updatedByEmail:
+      typeof raw.updatedByEmail === 'string' && raw.updatedByEmail.trim()
+        ? raw.updatedByEmail
+        : fallbackAdminEmail,
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now,
+  };
+}
+
+function createInitialWorkspace(
+  baseRevision: number,
+  adminEmail = 'admin',
+  ownerUid = '',
+  id = 'ws-primary-draft',
+  name = 'Primary Studio Draft Workspace'
+): StudioDraftWorkspace {
   const now = new Date().toISOString();
   return {
-    id: 'ws-primary-draft',
-    name: 'Primary Studio Draft Workspace',
+    id,
+    name,
+    projectId: 'reachwick-main',
+    ownerUid,
+    ownerEmail: adminEmail,
     baseRevision,
+    version: 1,
     status: 'active',
     operations: [],
     seoOverrides: [],
+    runtimePages: [],
+    modifiedPages: [],
+    buildRequired: false,
+    undoStack: [],
+    redoStack: [],
+    conversationHistory: [],
     updatedByEmail: adminEmail,
     createdAt: now,
     updatedAt: now,
+  };
+}
+
+interface WorkspacesRegistryFile {
+  activeWorkspaceId: string;
+  ownerActiveWorkspaceIds?: Record<string, string>;
+  workspaces: StudioDraftWorkspace[];
+}
+
+function canAccessWorkspace(
+  ws: StudioDraftWorkspace,
+  actorEmail = 'admin',
+  actorRole = 'super_admin'
+): boolean {
+  if (actorRole === 'super_admin') return true;
+  const normalizedActor = actorEmail.trim().toLowerCase();
+  const normalizedOwner = String(ws.ownerEmail || '').trim().toLowerCase();
+  if (!normalizedOwner || normalizedOwner === 'admin' || normalizedOwner === 'system') {
+    return normalizedActor === 'admin' || normalizedOwner === normalizedActor;
+  }
+  return normalizedOwner === normalizedActor;
+}
+
+function getActorActiveWorkspaceId(
+  reg: WorkspacesRegistryFile,
+  accessible: StudioDraftWorkspace[],
+  actorEmail = 'admin'
+): string {
+  const key = actorEmail.trim().toLowerCase();
+  const ownerChoice = reg.ownerActiveWorkspaceIds?.[key];
+  if (ownerChoice && accessible.some((w) => w.id === ownerChoice)) {
+    return ownerChoice;
+  }
+  if (accessible.some((w) => w.id === reg.activeWorkspaceId)) {
+    return reg.activeWorkspaceId;
+  }
+  return accessible[0]?.id || reg.activeWorkspaceId;
+}
+
+function readWorkspacesRegistry(adminEmail = 'admin', ownerUid = ''): WorkspacesRegistryFile {
+  ensureDirs();
+  const published = getActivePublishedBundle();
+  try {
+    if (fs.existsSync(WORKSPACES_REGISTRY_FILE)) {
+      const parsed = JSON.parse(
+        fs.readFileSync(WORKSPACES_REGISTRY_FILE, 'utf8')
+      ) as Partial<WorkspacesRegistryFile>;
+      if (parsed && Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0) {
+        const normalized = parsed.workspaces.map((w) =>
+          normalizeWorkspaceRecord(w, published.revision, adminEmail)
+        );
+        const activeId =
+          typeof parsed.activeWorkspaceId === 'string' &&
+          normalized.some((w) => w.id === parsed.activeWorkspaceId)
+            ? parsed.activeWorkspaceId
+            : normalized[0].id;
+        return {
+          activeWorkspaceId: activeId,
+          ownerActiveWorkspaceIds:
+            parsed.ownerActiveWorkspaceIds && typeof parsed.ownerActiveWorkspaceIds === 'object'
+              ? { ...parsed.ownerActiveWorkspaceIds }
+              : {},
+          workspaces: normalized,
+        };
+      }
+    }
+  } catch {
+    // Fall through to legacy migration
+  }
+
+  // Migrate legacy single active-workspace.json if present
+  let initialWs = createInitialWorkspace(published.revision, adminEmail, ownerUid);
+  try {
+    if (fs.existsSync(ACTIVE_WORKSPACE_FILE)) {
+      const legacy = JSON.parse(
+        fs.readFileSync(ACTIVE_WORKSPACE_FILE, 'utf8')
+      ) as Partial<StudioDraftWorkspace>;
+      if (legacy && typeof legacy.id === 'string') {
+        initialWs = normalizeWorkspaceRecord(legacy, published.revision, adminEmail);
+      }
+    }
+  } catch {
+    // Use fresh initial workspace
+  }
+
+  const registry: WorkspacesRegistryFile = {
+    activeWorkspaceId: initialWs.id,
+    workspaces: [initialWs],
+  };
+  writeWorkspacesRegistry(registry);
+  return registry;
+}
+
+function writeWorkspacesRegistry(registry: WorkspacesRegistryFile): void {
+  ensureDirs();
+  atomicWriteFile(WORKSPACES_REGISTRY_FILE, JSON.stringify(registry, null, 2));
+  const active =
+    registry.workspaces.find((w) => w.id === registry.activeWorkspaceId) || registry.workspaces[0];
+  if (active) {
+    atomicWriteFile(ACTIVE_WORKSPACE_FILE, JSON.stringify(active, null, 2));
+  }
+}
+
+function toWorkspaceSummary(
+  ws: StudioDraftWorkspace,
+  activeId: string
+): StudioWorkspaceSummary {
+  return {
+    id: ws.id,
+    name: ws.name,
+    projectId: ws.projectId,
+    ownerUid: ws.ownerUid,
+    ownerEmail: ws.ownerEmail,
+    baseRevision: ws.baseRevision,
+    version: ws.version,
+    status: ws.status,
+    isActive: ws.id === activeId,
+    operationsCount: ws.operations.length,
+    seoOverridesCount: ws.seoOverrides.length,
+    runtimePagesCount: (ws.runtimePages || []).length,
+    modifiedPages: ws.modifiedPages,
+    buildRequired: ws.buildRequired,
+    updatedByEmail: ws.updatedByEmail,
+    createdAt: ws.createdAt,
+    updatedAt: ws.updatedAt,
   };
 }
 
@@ -238,6 +467,8 @@ function compileRuntimeThemeCss(operations: RuntimeEditOperation[]): string {
         op.proposedValue === 'false'
           ? 'display: none !important;'
           : 'display: revert !important; visibility: visible !important;';
+    } else if (op.modificationType === 'removeSection') {
+      decl = 'display: none !important;';
     } else if (op.modificationType === 'updateComponentProps') {
       if (op.propertyName === 'variant') {
         const preset = COMPONENT_VARIANT_CSS[op.proposedValue];
@@ -309,6 +540,7 @@ export function writeValidatedRuntimeFiles(bundle: PublishedRuntimeBundle): void
         etag: bundle.etag,
         pages: byPage,
         operations: bundle.operations,
+        runtimePages: bundle.runtimePages || [],
       },
       null,
       2
@@ -377,16 +609,22 @@ export function writeValidatedRuntimeFiles(bundle: PublishedRuntimeBundle): void
   );
 }
 
+let cachedPublishedMtimeMs = 0;
+
 export function getActivePublishedBundle(): PublishedRuntimeBundle {
-  if (cachedPublishedBundle) return cachedPublishedBundle;
   ensureDirs();
   try {
     if (fs.existsSync(ACTIVE_PUBLISHED_FILE)) {
+      const stat = fs.statSync(ACTIVE_PUBLISHED_FILE);
+      if (cachedPublishedBundle && stat.mtimeMs === cachedPublishedMtimeMs) {
+        return cachedPublishedBundle;
+      }
       const parsed = JSON.parse(
         fs.readFileSync(ACTIVE_PUBLISHED_FILE, 'utf8')
       ) as PublishedRuntimeBundle;
       if (parsed && typeof parsed.revision === 'number' && Array.isArray(parsed.operations)) {
         cachedPublishedBundle = parsed;
+        cachedPublishedMtimeMs = stat.mtimeMs;
         return parsed;
       }
     }
@@ -397,11 +635,17 @@ export function getActivePublishedBundle(): PublishedRuntimeBundle {
   atomicWriteFile(ACTIVE_PUBLISHED_FILE, JSON.stringify(initial, null, 2));
   writeValidatedRuntimeFiles(initial);
   cachedPublishedBundle = initial;
+  try {
+    cachedPublishedMtimeMs = fs.statSync(ACTIVE_PUBLISHED_FILE).mtimeMs;
+  } catch {
+    cachedPublishedMtimeMs = Date.now();
+  }
   return initial;
 }
 
 export function invalidatePublishedRuntimeCache(): void {
   cachedPublishedBundle = null;
+  cachedPublishedMtimeMs = 0;
 }
 
 export function getPublishingHistory(): PublishingHistoryRecord[] {
@@ -423,35 +667,298 @@ function appendPublishingHistory(record: PublishingHistoryRecord): void {
   atomicWriteFile(HISTORY_FILE, JSON.stringify(next, null, 2));
 }
 
-export function getActiveDraftWorkspace(adminEmail = 'admin'): StudioDraftWorkspace {
-  ensureDirs();
-  const published = getActivePublishedBundle();
-  try {
-    if (fs.existsSync(ACTIVE_WORKSPACE_FILE)) {
-      const parsed = JSON.parse(
-        fs.readFileSync(ACTIVE_WORKSPACE_FILE, 'utf8')
-      ) as StudioDraftWorkspace;
-      if (parsed && typeof parsed.id === 'string' && Array.isArray(parsed.operations)) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Fall through
+export function getActiveDraftWorkspace(
+  adminEmail = 'admin',
+  ownerUid = '',
+  actorRole = 'super_admin'
+): StudioDraftWorkspace {
+  const reg = readWorkspacesRegistry(adminEmail, ownerUid);
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  if (accessible.length > 0) {
+    const targetId = getActorActiveWorkspaceId(reg, accessible, adminEmail);
+    return accessible.find((w) => w.id === targetId) || accessible[0];
   }
-  const ws = createInitialWorkspace(published.revision, adminEmail);
-  atomicWriteFile(ACTIVE_WORKSPACE_FILE, JSON.stringify(ws, null, 2));
-  return ws;
+  const published = getActivePublishedBundle();
+  const id = `ws-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+  const personal = createInitialWorkspace(
+    published.revision,
+    adminEmail,
+    ownerUid,
+    id,
+    `${adminEmail.split('@')[0] || 'User'} Draft Workspace`
+  );
+  reg.workspaces = [personal, ...reg.workspaces].slice(0, 30);
+  const ownerKey = adminEmail.trim().toLowerCase();
+  reg.ownerActiveWorkspaceIds = { ...(reg.ownerActiveWorkspaceIds || {}), [ownerKey]: personal.id };
+  writeWorkspacesRegistry(reg);
+  return personal;
+}
+
+export function listDraftWorkspaces(
+  adminEmail = 'admin',
+  actorRole = 'super_admin'
+): {
+  activeWorkspaceId: string;
+  workspaces: StudioWorkspaceSummary[];
+} {
+  const reg = readWorkspacesRegistry(adminEmail);
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  const activeId = getActorActiveWorkspaceId(reg, accessible, adminEmail);
+  return {
+    activeWorkspaceId: activeId,
+    workspaces: accessible.map((w) => toWorkspaceSummary(w, activeId)),
+  };
+}
+
+export function createDraftWorkspace(params: {
+  name: string;
+  adminEmail: string;
+  ownerUid?: string;
+  actorRole?: string;
+  activate?: boolean;
+}): { workspace: StudioDraftWorkspace; workspaces: StudioWorkspaceSummary[] } {
+  const reg = readWorkspacesRegistry(params.adminEmail, params.ownerUid || '');
+  const published = getActivePublishedBundle();
+  const safeName = String(params.name || '').trim().slice(0, 120) || `Workspace ${reg.workspaces.length + 1}`;
+  const id = `ws-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+  const created = createInitialWorkspace(
+    published.revision,
+    params.adminEmail,
+    params.ownerUid || '',
+    id,
+    safeName
+  );
+  reg.workspaces = [created, ...reg.workspaces].slice(0, 30);
+  const ownerKey = params.adminEmail.trim().toLowerCase();
+  if (params.activate !== false) {
+    reg.activeWorkspaceId = created.id;
+    reg.ownerActiveWorkspaceIds = { ...(reg.ownerActiveWorkspaceIds || {}), [ownerKey]: created.id };
+  }
+  writeWorkspacesRegistry(reg);
+  const actorRole = params.actorRole || 'super_admin';
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, params.adminEmail, actorRole));
+  const activeId = getActorActiveWorkspaceId(reg, accessible, params.adminEmail);
+  return {
+    workspace: created,
+    workspaces: accessible.map((w) => toWorkspaceSummary(w, activeId)),
+  };
+}
+
+export function activateDraftWorkspace(
+  workspaceId: string,
+  adminEmail: string,
+  actorRole = 'super_admin'
+): { ok: true; workspace: StudioDraftWorkspace; workspaces: StudioWorkspaceSummary[] } | { ok: false; status: number; error: string } {
+  const reg = readWorkspacesRegistry(adminEmail);
+  const found = reg.workspaces.find((w) => w.id === workspaceId);
+  if (!found) {
+    return { ok: false, status: 404, error: `Workspace "${workspaceId}" not found.` };
+  }
+  if (!canAccessWorkspace(found, adminEmail, actorRole)) {
+    return { ok: false, status: 403, error: 'Cross-user draft workspace access denied.' };
+  }
+  if (found.status === 'archived') {
+    found.status = 'active';
+    found.updatedAt = new Date().toISOString();
+    found.updatedByEmail = adminEmail;
+  }
+  const ownerKey = adminEmail.trim().toLowerCase();
+  reg.ownerActiveWorkspaceIds = { ...(reg.ownerActiveWorkspaceIds || {}), [ownerKey]: found.id };
+  if (actorRole === 'super_admin' || found.ownerEmail.toLowerCase() === ownerKey) {
+    reg.activeWorkspaceId = found.id;
+  }
+  writeWorkspacesRegistry(reg);
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  return {
+    ok: true,
+    workspace: found,
+    workspaces: accessible.map((w) => toWorkspaceSummary(w, found.id)),
+  };
+}
+
+export function renameDraftWorkspace(
+  workspaceId: string,
+  newName: string,
+  adminEmail: string,
+  actorRole = 'super_admin'
+): { ok: true; workspace: StudioDraftWorkspace; workspaces: StudioWorkspaceSummary[] } | { ok: false; status: number; error: string } {
+  const reg = readWorkspacesRegistry(adminEmail);
+  const found = reg.workspaces.find((w) => w.id === workspaceId);
+  if (!found) return { ok: false, status: 404, error: `Workspace "${workspaceId}" not found.` };
+  if (!canAccessWorkspace(found, adminEmail, actorRole)) {
+    return { ok: false, status: 403, error: 'Cross-user draft workspace access denied.' };
+  }
+  const cleanName = String(newName || '').trim().slice(0, 120);
+  if (!cleanName) return { ok: false, status: 400, error: 'Workspace name cannot be empty.' };
+  found.name = cleanName;
+  found.version += 1;
+  found.updatedAt = new Date().toISOString();
+  found.updatedByEmail = adminEmail;
+  writeWorkspacesRegistry(reg);
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  const activeId = getActorActiveWorkspaceId(reg, accessible, adminEmail);
+  return {
+    ok: true,
+    workspace: found,
+    workspaces: accessible.map((w) => toWorkspaceSummary(w, activeId)),
+  };
+}
+
+export function duplicateDraftWorkspace(
+  workspaceId: string,
+  adminEmail: string,
+  ownerUid = '',
+  actorRole = 'super_admin'
+): { ok: true; workspace: StudioDraftWorkspace; workspaces: StudioWorkspaceSummary[] } | { ok: false; status: number; error: string } {
+  const reg = readWorkspacesRegistry(adminEmail, ownerUid);
+  const source = reg.workspaces.find((w) => w.id === workspaceId);
+  if (!source) return { ok: false, status: 404, error: `Workspace "${workspaceId}" not found.` };
+  if (!canAccessWorkspace(source, adminEmail, actorRole)) {
+    return { ok: false, status: 403, error: 'Cross-user draft workspace access denied.' };
+  }
+  const now = new Date().toISOString();
+  const clone: StudioDraftWorkspace = {
+    ...JSON.parse(JSON.stringify(source)),
+    id: `ws-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+    name: `${source.name} (Copy)`.slice(0, 120),
+    ownerUid: ownerUid || source.ownerUid,
+    ownerEmail: adminEmail,
+    status: 'active',
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+    updatedByEmail: adminEmail,
+  };
+  reg.workspaces = [clone, ...reg.workspaces].slice(0, 30);
+  const ownerKey = adminEmail.trim().toLowerCase();
+  reg.ownerActiveWorkspaceIds = { ...(reg.ownerActiveWorkspaceIds || {}), [ownerKey]: clone.id };
+  reg.activeWorkspaceId = clone.id;
+  writeWorkspacesRegistry(reg);
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  return {
+    ok: true,
+    workspace: clone,
+    workspaces: accessible.map((w) => toWorkspaceSummary(w, clone.id)),
+  };
+}
+
+export function archiveDraftWorkspace(
+  workspaceId: string,
+  adminEmail: string,
+  actorRole = 'super_admin'
+): { ok: true; workspace: StudioDraftWorkspace; workspaces: StudioWorkspaceSummary[] } | { ok: false; status: number; error: string } {
+  const reg = readWorkspacesRegistry(adminEmail);
+  const found = reg.workspaces.find((w) => w.id === workspaceId);
+  if (!found) return { ok: false, status: 404, error: `Workspace "${workspaceId}" not found.` };
+  if (!canAccessWorkspace(found, adminEmail, actorRole)) {
+    return { ok: false, status: 403, error: 'Cross-user draft workspace access denied.' };
+  }
+  found.status = 'archived';
+  found.version += 1;
+  found.updatedAt = new Date().toISOString();
+  found.updatedByEmail = adminEmail;
+  if (reg.activeWorkspaceId === found.id) {
+    const nextActive = reg.workspaces.find(
+      (w) => w.id !== found.id && w.status !== 'archived' && canAccessWorkspace(w, adminEmail, actorRole)
+    );
+    if (nextActive) {
+      reg.activeWorkspaceId = nextActive.id;
+    } else {
+      const published = getActivePublishedBundle();
+      const fresh = createInitialWorkspace(published.revision, adminEmail, '', `ws-${Date.now().toString(36)}`, 'New Draft Workspace');
+      reg.workspaces.unshift(fresh);
+      reg.activeWorkspaceId = fresh.id;
+    }
+  }
+  writeWorkspacesRegistry(reg);
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  const activeId = getActorActiveWorkspaceId(reg, accessible, adminEmail);
+  const activeWs = accessible.find((w) => w.id === activeId) || accessible[0] || found;
+  return {
+    ok: true,
+    workspace: activeWs,
+    workspaces: accessible.map((w) => toWorkspaceSummary(w, activeId)),
+  };
+}
+
+export function deleteDraftWorkspace(
+  workspaceId: string,
+  adminEmail: string,
+  actorRole = 'super_admin'
+): { ok: true; activeWorkspace: StudioDraftWorkspace; workspaces: StudioWorkspaceSummary[] } | { ok: false; status: number; error: string } {
+  const reg = readWorkspacesRegistry(adminEmail);
+  const idx = reg.workspaces.findIndex((w) => w.id === workspaceId);
+  if (idx === -1) return { ok: false, status: 404, error: `Workspace "${workspaceId}" not found.` };
+  if (!canAccessWorkspace(reg.workspaces[idx], adminEmail, actorRole)) {
+    return { ok: false, status: 403, error: 'Cross-user draft workspace access denied.' };
+  }
+  reg.workspaces.splice(idx, 1);
+  if (reg.workspaces.length === 0) {
+    const published = getActivePublishedBundle();
+    const fresh = createInitialWorkspace(published.revision, adminEmail);
+    reg.workspaces = [fresh];
+    reg.activeWorkspaceId = fresh.id;
+  } else if (reg.activeWorkspaceId === workspaceId) {
+    const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+    reg.activeWorkspaceId = (accessible[0] || reg.workspaces[0]).id;
+  }
+  writeWorkspacesRegistry(reg);
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  const activeWs =
+    accessible.find((w) => w.id === reg.activeWorkspaceId) ||
+    accessible[0] ||
+    getActiveDraftWorkspace(adminEmail, '', actorRole);
+  return {
+    ok: true,
+    activeWorkspace: activeWs,
+    workspaces: listDraftWorkspaces(adminEmail, actorRole).workspaces,
+  };
 }
 
 export function saveDraftWorkspace(input: {
+  workspaceId?: string;
   operations: RuntimeEditOperation[];
   seoOverrides?: SeoOverrideConfig[];
+  runtimePages?: RuntimeCreatedPageConfig[];
+  undoStack?: RuntimeEditOperation[][];
+  redoStack?: RuntimeEditOperation[][];
+  conversationHistory?: PersistedConversationMessage[];
   name?: string;
   baseRevision?: number;
+  expectedVersion?: number;
   adminEmail: string;
+  ownerUid?: string;
+  actorRole?: string;
 }): StudioDraftWorkspace {
-  ensureDirs();
-  const existing = getActiveDraftWorkspace(input.adminEmail);
+  const reg = readWorkspacesRegistry(input.adminEmail, input.ownerUid || '');
+  const actorRole = input.actorRole || 'super_admin';
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, input.adminEmail, actorRole));
+  const targetId = input.workspaceId || getActorActiveWorkspaceId(reg, accessible, input.adminEmail);
+  const idx = reg.workspaces.findIndex((w) => w.id === targetId);
+  const existing =
+    idx >= 0
+      ? reg.workspaces[idx]
+      : accessible[0] || createInitialWorkspace(getActivePublishedBundle().revision, input.adminEmail, input.ownerUid || '');
+
+  if (idx >= 0 && !canAccessWorkspace(existing, input.adminEmail, actorRole)) {
+    const err = new Error('Cross-user draft workspace access denied.') as Error & { statusCode?: number };
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (
+    typeof input.expectedVersion === 'number' &&
+    input.expectedVersion > 0 &&
+    input.expectedVersion !== existing.version
+  ) {
+    const err = new Error(
+      `Concurrent draft edit conflict: workspace was updated to v${existing.version} by ${existing.updatedByEmail}. Reload latest draft before overwriting.`
+    ) as Error & { statusCode?: number; latestWorkspace?: StudioDraftWorkspace };
+    err.statusCode = 409;
+    err.latestWorkspace = existing;
+    throw err;
+  }
+
   const published = getActivePublishedBundle();
   const now = new Date().toISOString();
 
@@ -459,6 +966,18 @@ export function saveDraftWorkspace(input: {
   const safeSeo = Array.isArray(input.seoOverrides)
     ? input.seoOverrides.slice(0, 50)
     : existing.seoOverrides || [];
+  const safeRuntimePages = Array.isArray(input.runtimePages)
+    ? input.runtimePages.slice(0, 20)
+    : existing.runtimePages || [];
+  const safeUndo = Array.isArray(input.undoStack)
+    ? input.undoStack.slice(-30)
+    : existing.undoStack || [];
+  const safeRedo = Array.isArray(input.redoStack)
+    ? input.redoStack.slice(-30)
+    : existing.redoStack || [];
+  const safeHistory = Array.isArray(input.conversationHistory)
+    ? input.conversationHistory.slice(-80)
+    : existing.conversationHistory || [];
 
   const updated: StudioDraftWorkspace = {
     ...existing,
@@ -466,28 +985,57 @@ export function saveDraftWorkspace(input: {
       typeof input.name === 'string' && input.name.trim()
         ? input.name.trim().slice(0, 120)
         : existing.name,
+    ownerUid: existing.ownerUid || input.ownerUid || '',
+    ownerEmail: existing.ownerEmail || input.adminEmail,
     baseRevision:
       typeof input.baseRevision === 'number'
         ? input.baseRevision
         : existing.operations.length === 0
         ? published.revision
         : existing.baseRevision,
+    version: existing.version + 1,
     status: 'active',
     operations: safeOps,
     seoOverrides: safeSeo,
+    runtimePages: safeRuntimePages,
+    modifiedPages: computeModifiedPages(safeOps, safeSeo, safeRuntimePages),
+    buildRequired: safeOps.some((op) => op.buildRequirement === 'source_code_required'),
+    undoStack: safeUndo,
+    redoStack: safeRedo,
+    conversationHistory: safeHistory,
     updatedByEmail: input.adminEmail,
     updatedAt: now,
   };
-  atomicWriteFile(ACTIVE_WORKSPACE_FILE, JSON.stringify(updated, null, 2));
+
+  if (idx >= 0) reg.workspaces[idx] = updated;
+  else reg.workspaces.unshift(updated);
+  writeWorkspacesRegistry(reg);
   return updated;
 }
 
-export function discardDraftWorkspace(adminEmail: string): StudioDraftWorkspace {
-  ensureDirs();
+export function discardDraftWorkspace(
+  adminEmail: string,
+  actorRole = 'super_admin'
+): StudioDraftWorkspace {
+  const reg = readWorkspacesRegistry(adminEmail);
   const published = getActivePublishedBundle();
-  const ws = createInitialWorkspace(published.revision, adminEmail);
-  atomicWriteFile(ACTIVE_WORKSPACE_FILE, JSON.stringify(ws, null, 2));
-  return ws;
+  const accessible = reg.workspaces.filter((w) => canAccessWorkspace(w, adminEmail, actorRole));
+  const targetId = getActorActiveWorkspaceId(reg, accessible, adminEmail);
+  const idx = reg.workspaces.findIndex((w) => w.id === targetId);
+  const existing = idx >= 0 ? reg.workspaces[idx] : accessible[0];
+  const resetWs = createInitialWorkspace(
+    published.revision,
+    adminEmail,
+    existing?.ownerUid || '',
+    existing?.id || `ws-${Date.now().toString(36)}`,
+    existing?.name || 'Primary Studio Draft Workspace'
+  );
+  resetWs.version = (existing?.version || 1) + 1;
+  if (idx >= 0) reg.workspaces[idx] = resetWs;
+  else reg.workspaces.unshift(resetWs);
+  reg.activeWorkspaceId = resetWs.id;
+  writeWorkspacesRegistry(reg);
+  return resetWs;
 }
 
 /**
@@ -583,11 +1131,16 @@ function classifyOperationForPublishing(op: RuntimeEditOperation): {
   if (
     op.modificationType === 'reorderSection' ||
     op.modificationType === 'duplicateSection' ||
+    op.modificationType === 'removeSection' ||
     op.modificationType === 'toggleVisibility'
   ) {
     return { category: 'runtime_layout', runtimeCompatible: true };
   }
-  if (op.modificationType === 'addRegisteredSection') {
+  if (
+    op.modificationType === 'addRegisteredSection' ||
+    op.modificationType === 'updateSeo' ||
+    op.modificationType === 'createRuntimePage'
+  ) {
     return { category: 'runtime_page_configuration', runtimeCompatible: true };
   }
 
@@ -828,8 +1381,34 @@ export function validateOperationsForPublishing(params: {
       }
     } else if (op.modificationType === 'duplicateSection') {
       addedOrRemovedSections += 1;
+    } else if (op.modificationType === 'removeSection') {
+      addedOrRemovedSections += 1;
     } else if (op.modificationType === 'toggleVisibility' && val === 'false') {
       addedOrRemovedSections += 1;
+    } else if (op.modificationType === 'updateSeo') {
+      if (!['title', 'description', 'ogTitle', 'ogDescription', 'ogImage'].includes(prop)) {
+        propsValid = false;
+        errors.push(`Unsupported SEO field "${prop}" on "${pageId}".`);
+      }
+      if (prop === 'ogImage' && !val.startsWith('https://') && !val.startsWith('http://') && !val.startsWith('/')) {
+        mediaValid = false;
+        errors.push(`Invalid SEO ogImage URL "${val}" on "${pageId}".`);
+      }
+    } else if (op.modificationType === 'createRuntimePage') {
+      addedOrRemovedSections += 1;
+      try {
+        const parsedPage = JSON.parse(val) as Partial<RuntimeCreatedPageConfig>;
+        const slug = String(parsedPage.slug || '').trim().toLowerCase();
+        if (!/^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/.test(slug) || slug === '/wickhome' || slug.startsWith('/wickhome/')) {
+          routesValid = false;
+          errors.push(`Invalid runtime page slug "${slug}".`);
+        } else {
+          modifiedPagesSet.add(slug);
+        }
+      } catch {
+        schemaValid = false;
+        errors.push('Invalid createRuntimePage JSON payload.');
+      }
     }
 
     if (
@@ -1210,7 +1789,7 @@ export function publishRuntimeWorkspace(params: PublishRequestParams): PublishRe
       remainingSeo = [];
     }
 
-    if (opsToPublish.length === 0 && seoToPublish.length === 0) {
+    if (opsToPublish.length === 0 && seoToPublish.length === 0 && (workspace.runtimePages || []).length === 0) {
       logEvent('validate', 'Validating changes', 'failed', 'No pending modifications selected to publish.');
       return {
         ok: false,
@@ -1218,6 +1797,40 @@ export function publishRuntimeWorkspace(params: PublishRequestParams): PublishRe
         error: 'There are no pending runtime modifications selected to publish.',
         events,
       };
+    }
+
+    // Shared-dependency validation for partial publishing (Phase 8.4):
+    // Prevent publishing operations targeting a newly cloned/added element whose creation op is still unpublished!
+    if (remainingOps.length > 0) {
+      const remainingCreatedIds = new Set<string>();
+      for (const rem of remainingOps) {
+        if (rem.modificationType === 'duplicateSection' && rem.proposedValue) {
+          remainingCreatedIds.add(rem.proposedValue.trim());
+        } else if (rem.modificationType === 'addRegisteredSection') {
+          try {
+            const parsed = JSON.parse(rem.proposedValue) as { instanceId?: string };
+            if (parsed.instanceId) remainingCreatedIds.add(parsed.instanceId);
+          } catch {
+            // Ignore
+          }
+        }
+      }
+      const remainingCreatedList = Array.from(remainingCreatedIds);
+      const brokenDep = opsToPublish.find((op) =>
+        remainingCreatedList.some(
+          (cid) => op.targetElementId === cid || op.targetElementId.startsWith(`${cid}__`)
+        )
+      );
+      if (brokenDep) {
+        const depMsg = `Partial publish blocked: operation "${brokenDep.id}" depends on unpublished section/clone "${brokenDep.targetElementId}". Include the creation operation before publishing.`;
+        logEvent('validate', 'Checking partial-publish dependencies', 'failed', depMsg);
+        return {
+          ok: false,
+          status: 422,
+          error: depMsg,
+          events,
+        };
+      }
     }
 
     // Steps 4–6: Classify, validate, and verify version compatibility
@@ -1311,7 +1924,28 @@ export function publishRuntimeWorkspace(params: PublishRequestParams): PublishRe
     const releaseId = `rel-v${nextRevision}-${crypto.randomBytes(3).toString('hex')}`;
     const publishedAt = new Date().toISOString();
     const mergedOperations = mergeOperations(currentPublished.operations, opsToPublish);
-    const mergedSeo = mergeSeoOverrides(currentPublished.seoOverrides, seoToPublish);
+    // Also extract any updateSeo & createRuntimePage operations into structured bundle fields
+    const opDerivedSeo: SeoOverrideConfig[] = [];
+    const opDerivedPages: RuntimeCreatedPageConfig[] = [...(workspace.runtimePages || [])];
+    for (const op of opsToPublish) {
+      if (op.modificationType === 'updateSeo') {
+        opDerivedSeo.push({
+          pagePath: op.targetPageId,
+          [op.propertyName]: op.proposedValue,
+        } as SeoOverrideConfig);
+      } else if (op.modificationType === 'createRuntimePage') {
+        try {
+          opDerivedPages.push(JSON.parse(op.proposedValue) as RuntimeCreatedPageConfig);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    const mergedSeo = mergeSeoOverrides(currentPublished.seoOverrides, [...seoToPublish, ...opDerivedSeo]);
+    const pageMap = new Map<string, RuntimeCreatedPageConfig>();
+    for (const rp of currentPublished.runtimePages || []) pageMap.set(rp.slug, rp);
+    for (const rp of opDerivedPages) pageMap.set(rp.slug, rp);
+    const mergedRuntimePages = Array.from(pageMap.values());
 
     const nextBase: Omit<PublishedRuntimeBundle, 'etag'> = {
       schemaVersion: 1,
@@ -1321,6 +1955,7 @@ export function publishRuntimeWorkspace(params: PublishRequestParams): PublishRe
       publishedBy: params.adminEmail,
       operations: mergedOperations,
       seoOverrides: mergedSeo,
+      runtimePages: mergedRuntimePages,
     };
     const nextBundle: PublishedRuntimeBundle = {
       ...nextBase,
@@ -1409,17 +2044,29 @@ export function publishRuntimeWorkspace(params: PublishRequestParams): PublishRe
     };
     appendPublishingHistory(historyRecord);
 
-    // Step 14: Update workspace status (preserving unpublished ops on partial publish)
+    // Step 14: Update active workspace status in registry (preserving unpublished ops on partial publish)
+    const reg = readWorkspacesRegistry(params.adminEmail);
+    const wsIdx = reg.workspaces.findIndex((w) => w.id === workspace.id);
+    const remainingRuntimePages = remainingOps.length === 0 ? [] : workspace.runtimePages || [];
     const updatedWorkspace: StudioDraftWorkspace = {
       ...workspace,
       baseRevision: nextRevision,
-      status: remainingOps.length === 0 && remainingSeo.length === 0 ? 'published' : 'active',
+      version: (workspace.version || 1) + 1,
+      status:
+        remainingOps.length === 0 && remainingSeo.length === 0 && remainingRuntimePages.length === 0
+          ? 'published'
+          : 'active',
       operations: remainingOps,
       seoOverrides: remainingSeo,
+      runtimePages: remainingRuntimePages,
+      modifiedPages: computeModifiedPages(remainingOps, remainingSeo, remainingRuntimePages),
+      buildRequired: remainingOps.some((op) => op.buildRequirement === 'source_code_required'),
       updatedByEmail: params.adminEmail,
       updatedAt: publishedAt,
     };
-    atomicWriteFile(ACTIVE_WORKSPACE_FILE, JSON.stringify(updatedWorkspace, null, 2));
+    if (wsIdx >= 0) reg.workspaces[wsIdx] = updatedWorkspace;
+    else reg.workspaces.unshift(updatedWorkspace);
+    writeWorkspacesRegistry(reg);
 
     return {
       ok: true,
@@ -1622,6 +2269,7 @@ export function rollbackPublishedRuntime(params: {
 export function getPublishingCenterOverview(adminEmail: string): PublishingCenterOverview {
   const published = getActivePublishedBundle();
   const workspace = getActiveDraftWorkspace(adminEmail);
+  const { workspaces } = listDraftWorkspaces(adminEmail);
   const validation = validateOperationsForPublishing({
     operations: workspace.operations,
     seoOverrides: workspace.seoOverrides,
@@ -1633,6 +2281,7 @@ export function getPublishingCenterOverview(adminEmail: string): PublishingCente
   return {
     published,
     workspace,
+    workspaces,
     validation,
     history,
     runtimeFiles: ALLOWED_RUNTIME_FILES.map((f) => `runtime/${f}`),

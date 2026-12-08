@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /wickhome
+Disallow: /wickhome/
+Disallow: /recovery-console
+Disallow: /lp/wrap-design-concept
+Disallow: /api/
+
+Sitemap: https://reachwick.com/sitemap.xml

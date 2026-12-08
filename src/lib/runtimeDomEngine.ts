@@ -264,15 +264,184 @@ const CAPTURED_STYLE_PROPS = [
   'maxWidth',
 ];
 
+function buildSanitizedHtmlSnippet(el: HTMLElement): string {
+  try {
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('[data-rw-inspector-ui], script, style, iframe').forEach((n) => n.remove());
+    const raw = clone.outerHTML.replace(/\s+/g, ' ').trim();
+    return raw.slice(0, 600);
+  } catch {
+    return `<${el.tagName.toLowerCase()}>`;
+  }
+}
+
+function buildSectionHierarchy(el: HTMLElement): string[] {
+  const path: string[] = [];
+  let cur: HTMLElement | null = el;
+  let guard = 0;
+  while (cur && guard < 8) {
+    const rw = cur.getAttribute('data-rw-id');
+    const tag = cur.tagName.toLowerCase();
+    if (rw) {
+      path.unshift(`${tag}#${rw}`);
+    } else if (tag === 'main' || tag === 'section' || tag === 'header' || tag === 'footer' || tag === 'nav') {
+      path.unshift(tag);
+    }
+    cur = cur.parentElement;
+    guard += 1;
+  }
+  return path;
+}
+
+function extractSingleElementSnapshot(
+  selectedEl: HTMLElement,
+  win: Window | null,
+  pagePath: string,
+  pageLabel: string,
+  currentUrl: string,
+  pendingOps: RuntimeEditOperation[]
+): RuntimeSelectedElementSnapshot {
+  const rwId = ensureElementRuntimeId(selectedEl);
+  const rect = selectedEl.getBoundingClientRect();
+  const computedStyles: Record<string, string> = {};
+  let alignment = '';
+  let margins = '';
+  let padding = '';
+  if (win) {
+    const cs = win.getComputedStyle(selectedEl);
+    for (const prop of CAPTURED_STYLE_PROPS) {
+      const val = cs.getPropertyValue(camelToKebab(prop));
+      if (val) computedStyles[prop] = val;
+    }
+    alignment = [cs.textAlign, cs.justifyContent, cs.alignItems].filter(Boolean).join(' / ');
+    margins = `${cs.marginTop} ${cs.marginRight} ${cs.marginBottom} ${cs.marginLeft}`;
+    padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`;
+  }
+  const parentSec = selectedEl.closest<HTMLElement>(
+    'section[data-rw-id], header[data-rw-id], footer[data-rw-id]'
+  );
+  const parentComponentEl =
+    selectedEl.parentElement?.closest<HTMLElement>('[data-rw-id]') || parentSec;
+
+  const childElements: RuntimeSelectedElementSnapshot['childElements'] = [];
+  selectedEl.querySelectorAll<HTMLElement>('[data-rw-id]').forEach((ch) => {
+    if (childElements.length >= 14 || isInsideInspector(ch)) return;
+    const cTag = ch.tagName.toLowerCase();
+    childElements.push({
+      rwId: ch.getAttribute('data-rw-id') || '',
+      tag: cTag,
+      role: isGridContainer(ch)
+        ? 'Grid Container'
+        : cTag === 'img'
+        ? 'Image'
+        : cTag === 'video'
+        ? 'Video'
+        : /^h[1-6]$/.test(cTag)
+        ? `Heading (${cTag.toUpperCase()})`
+        : cTag === 'button' || cTag === 'a'
+        ? 'Button / Link'
+        : cTag,
+      textSnippet:
+        cTag === 'img' || cTag === 'video'
+          ? cleanSnippet(ch.getAttribute('alt') || ch.getAttribute('src') || ch.getAttribute('poster'), 44)
+          : cleanSnippet(ch.textContent, 44),
+    });
+  });
+
+  const imgNode =
+    selectedEl.tagName.toLowerCase() === 'img'
+      ? selectedEl
+      : selectedEl.querySelector<HTMLImageElement>('img');
+  const videoNode =
+    selectedEl.tagName.toLowerCase() === 'video'
+      ? selectedEl
+      : selectedEl.querySelector<HTMLVideoElement>('video');
+
+  const currentProps: Record<string, string> = {};
+  for (const attr of Array.from(selectedEl.attributes)) {
+    if (
+      attr.name === 'role' ||
+      attr.name === 'aria-label' ||
+      attr.name === 'type' ||
+      attr.name === 'target' ||
+      attr.name === 'data-rw-registered-template'
+    ) {
+      currentProps[attr.name] = attr.value.slice(0, 120);
+    }
+  }
+
+  const elementPendingOps = pendingOps.filter((op) => op.targetElementId === rwId);
+  const responsiveProperties: Record<string, Record<string, string>> = {};
+  for (const op of elementPendingOps) {
+    if (op.responsiveScope && op.responsiveScope !== 'all') {
+      if (!responsiveProperties[op.responsiveScope]) responsiveProperties[op.responsiveScope] = {};
+      responsiveProperties[op.responsiveScope][op.propertyName] = op.proposedValue;
+    }
+  }
+
+  const tagLower = selectedEl.tagName.toLowerCase();
+  const componentName =
+    selectedEl.getAttribute('data-rw-registered-template') ||
+    (rwId.startsWith('site-navbar')
+      ? 'Navbar'
+      : rwId.startsWith('site-footer')
+      ? 'Footer'
+      : parentSec?.getAttribute('data-rw-id') || tagLower);
+
+  return {
+    rwId,
+    name: cleanSnippet(selectedEl.textContent || selectedEl.getAttribute('alt') || rwId, 48),
+    id: selectedEl.id ? `#${selectedEl.id}` : rwId,
+    selector: `[data-rw-id="${rwId}"]`,
+    type: tagLower,
+    tag: `<${tagLower}>`,
+    componentName,
+    pageLabel,
+    pagePath,
+    currentUrl,
+    dimensions: `${Math.round(rect.width)} × ${Math.round(rect.height)}px`,
+    textContent: cleanSnippet(selectedEl.textContent, 260),
+    href: selectedEl.getAttribute('href') || undefined,
+    src: videoNode?.getAttribute('src') || imgNode?.getAttribute('src') || undefined,
+    poster: videoNode?.getAttribute('poster') || undefined,
+    alt: imgNode?.getAttribute('alt') || undefined,
+    parentSectionId: parentSec?.getAttribute('data-rw-id') || undefined,
+    parentComponent: parentComponentEl?.getAttribute('data-rw-id') || undefined,
+    sectionHierarchy: buildSectionHierarchy(selectedEl),
+    htmlStructure: buildSanitizedHtmlSnippet(selectedEl),
+    currentProps,
+    alignment,
+    margins,
+    padding,
+    responsiveProperties:
+      Object.keys(responsiveProperties).length > 0 ? responsiveProperties : undefined,
+    pendingModifications:
+      elementPendingOps.length > 0
+        ? elementPendingOps.slice(-10).map((op) => ({
+            id: op.id,
+            modificationType: op.modificationType,
+            propertyName: op.propertyName,
+            proposedValue: op.proposedValue.slice(0, 120),
+            responsiveScope: op.responsiveScope,
+          }))
+        : undefined,
+    computedStyles,
+    childElements,
+  };
+}
+
 export function extractPageRuntimeSnapshot(
   doc: Document,
   pagePath: string,
   pageLabel: string,
   viewport: 'desktop' | 'tablet' | 'mobile',
-  selectedEl: HTMLElement | null
+  selectedEl: HTMLElement | null,
+  selectedEls?: HTMLElement[],
+  pendingOps: RuntimeEditOperation[] = []
 ): PageRuntimeSnapshot {
   assignStableRuntimeIds(doc);
   const win = doc.defaultView;
+  const currentUrl = win?.location?.href || pagePath;
 
   const sectionEls: HTMLElement[] = [];
   const header = doc.querySelector<HTMLElement>('header[data-rw-id]');
@@ -302,16 +471,14 @@ export function extractPageRuntimeSnapshot(
     }
 
     const childTargets: RuntimeSectionSnapshot['childTargets'] = [];
-    const candidates = sec.querySelectorAll<HTMLElement>(
-      '[data-rw-id]'
-    );
+    const candidates = sec.querySelectorAll<HTMLElement>('[data-rw-id]');
     for (const child of Array.from(candidates)) {
       if (childTargets.length >= 12) break;
       if (isInsideInspector(child)) continue;
       const cId = child.getAttribute('data-rw-id') || '';
       const cTag = child.tagName.toLowerCase();
       const hasGrid = isGridContainer(child);
-      const hasImage = cTag === 'img';
+      const hasImage = cTag === 'img' || cTag === 'video';
       if (
         /^h[1-3]$/.test(cTag) ||
         cTag === 'button' ||
@@ -325,7 +492,9 @@ export function extractPageRuntimeSnapshot(
           tag: cTag,
           role: hasGrid
             ? 'Grid Container'
-            : hasImage
+            : cTag === 'video'
+            ? 'Video'
+            : cTag === 'img'
             ? 'Image'
             : /^h[1-6]$/.test(cTag)
             ? `Heading (${cTag.toUpperCase()})`
@@ -351,73 +520,28 @@ export function extractPageRuntimeSnapshot(
     };
   });
 
-  let selectedElement: RuntimeSelectedElementSnapshot | null = null;
-  if (selectedEl && selectedEl.isConnected) {
-    const rwId = ensureElementRuntimeId(selectedEl);
-    const rect = selectedEl.getBoundingClientRect();
-    const computedStyles: Record<string, string> = {};
-    if (win) {
-      const cs = win.getComputedStyle(selectedEl);
-      for (const prop of CAPTURED_STYLE_PROPS) {
-        const val = cs.getPropertyValue(camelToKebab(prop));
-        if (val) computedStyles[prop] = val;
-      }
-    }
-    const parentSec = selectedEl.closest<HTMLElement>('section[data-rw-id], header[data-rw-id], footer[data-rw-id]');
-    const childElements: RuntimeSelectedElementSnapshot['childElements'] = [];
-    selectedEl.querySelectorAll<HTMLElement>('[data-rw-id]').forEach((ch) => {
-      if (childElements.length >= 14 || isInsideInspector(ch)) return;
-      const cTag = ch.tagName.toLowerCase();
-      childElements.push({
-        rwId: ch.getAttribute('data-rw-id') || '',
-        tag: cTag,
-        role: isGridContainer(ch)
-          ? 'Grid Container'
-          : cTag === 'img'
-          ? 'Image'
-          : /^h[1-6]$/.test(cTag)
-          ? `Heading (${cTag.toUpperCase()})`
-          : cTag === 'button' || cTag === 'a'
-          ? 'Button / Link'
-          : cTag,
-        textSnippet:
-          cTag === 'img'
-            ? cleanSnippet(ch.getAttribute('alt') || ch.getAttribute('src'), 44)
-            : cleanSnippet(ch.textContent, 44),
-      });
-    });
+  const selectedElement =
+    selectedEl && selectedEl.isConnected
+      ? extractSingleElementSnapshot(selectedEl, win, pagePath, pageLabel, currentUrl, pendingOps)
+      : null;
 
-    const imgNode =
-      selectedEl.tagName.toLowerCase() === 'img'
-        ? selectedEl
-        : selectedEl.querySelector<HTMLImageElement>('img');
-
-    selectedElement = {
-      rwId,
-      name: cleanSnippet(selectedEl.textContent || selectedEl.getAttribute('alt') || rwId, 48),
-      id: selectedEl.id ? `#${selectedEl.id}` : rwId,
-      selector: `[data-rw-id="${rwId}"]`,
-      type: selectedEl.tagName.toLowerCase(),
-      tag: `<${selectedEl.tagName.toLowerCase()}>`,
-      pageLabel,
-      pagePath,
-      dimensions: `${Math.round(rect.width)} × ${Math.round(rect.height)}px`,
-      textContent: cleanSnippet(selectedEl.textContent, 260),
-      href: selectedEl.getAttribute('href') || undefined,
-      src: imgNode?.getAttribute('src') || undefined,
-      alt: imgNode?.getAttribute('alt') || undefined,
-      parentSectionId: parentSec?.getAttribute('data-rw-id') || undefined,
-      computedStyles,
-      childElements,
-    };
-  }
+  const extraSelected = Array.isArray(selectedEls)
+    ? selectedEls
+        .filter((el) => el && el.isConnected)
+        .slice(0, 12)
+        .map((el) =>
+          extractSingleElementSnapshot(el, win, pagePath, pageLabel, currentUrl, pendingOps)
+        )
+    : undefined;
 
   return {
     pagePath,
     pageLabel,
+    currentUrl,
     viewport,
     sections,
     selectedElement,
+    selectedElements: extraSelected && extraSelected.length > 1 ? extraSelected : undefined,
   };
 }
 
@@ -1016,9 +1140,9 @@ export function applyRuntimeOperationsToDocument(
       continue;
     }
 
-    if (op.modificationType === 'toggleVisibility') {
+    if (op.modificationType === 'toggleVisibility' || op.modificationType === 'removeSection') {
       const sel = buildSelectorForScope(op.targetElementId, op.responsiveScope, useRealMq);
-      if (op.proposedValue === 'false') {
+      if (op.modificationType === 'removeSection' || op.proposedValue === 'false') {
         pushScopedRule(`${sel} { display: none !important; }`, op.responsiveScope);
       } else {
         pushScopedRule(`${sel} { display: revert !important; visibility: visible !important; }`, op.responsiveScope);
@@ -1040,20 +1164,44 @@ export function applyRuntimeOperationsToDocument(
           appliedCount += 1;
         }
       } else if (op.propertyName === 'src') {
+        const videoEl =
+          target.tagName.toLowerCase() === 'video'
+            ? target
+            : target.querySelector<HTMLVideoElement>('video');
         const imgEl =
           target.tagName.toLowerCase() === 'img'
             ? target
             : target.querySelector<HTMLElement>('img');
-        if (imgEl) {
+        if (videoEl && (target.tagName.toLowerCase() === 'video' || !imgEl)) {
+          saveOriginalAttr(baseline, videoEl, 'src');
+          videoEl.setAttribute('src', op.proposedValue);
+          const srcTag = videoEl.querySelector<HTMLElement>('source');
+          if (srcTag) {
+            saveOriginalAttr(baseline, srcTag, 'src');
+            srcTag.setAttribute('src', op.proposedValue);
+          }
+          appliedCount += 1;
+        } else if (imgEl) {
           saveOriginalAttr(baseline, imgEl, 'src');
           imgEl.setAttribute('src', op.proposedValue);
           appliedCount += 1;
         } else {
-          // If target is a container without an <img>, apply as background image cleanly
-          const sel = buildSelectorForScope(op.targetElementId, op.responsiveScope);
-          cssRules.push(
-            `${sel} { background-image: url("${op.proposedValue}") !important; background-size: cover !important; background-position: center !important; }`
+          // If target is a container without an <img>/<video>, apply as background image cleanly
+          const sel = buildSelectorForScope(op.targetElementId, op.responsiveScope, useRealMq);
+          pushScopedRule(
+            `${sel} { background-image: url("${op.proposedValue}") !important; background-size: cover !important; background-position: center !important; }`,
+            op.responsiveScope
           );
+          appliedCount += 1;
+        }
+      } else if (op.propertyName === 'poster') {
+        const videoEl =
+          target.tagName.toLowerCase() === 'video'
+            ? target
+            : target.querySelector<HTMLElement>('video');
+        if (videoEl) {
+          saveOriginalAttr(baseline, videoEl, 'poster');
+          videoEl.setAttribute('poster', op.proposedValue);
           appliedCount += 1;
         }
       } else if (op.propertyName === 'alt') {
@@ -1199,3 +1347,103 @@ export function applyRuntimeOperationsToDocument(
 
   return { appliedCount, missingTargets };
 }
+
+export interface ResponsiveLayoutIssue {
+  kind: 'horizontal_overflow' | 'element_overlap' | 'broken_navigation';
+  severity: 'warning' | 'error';
+  message: string;
+  targetId?: string;
+}
+
+/**
+ * Inspects real rendered DOM geometry inside the preview iframe to detect:
+ * - Horizontal overflow beyond viewport width
+ * - Overlapping sibling cards / buttons / navigation items
+ * - Broken responsive navigation (zero-height header, clipped nav links, or missing mobile trigger)
+ */
+export function detectResponsiveLayoutIssues(
+  doc: Document,
+  viewport: 'desktop' | 'tablet' | 'mobile' | 'custom'
+): ResponsiveLayoutIssue[] {
+  const win = doc.defaultView;
+  if (!win) return [];
+  const issues: ResponsiveLayoutIssue[] = [];
+  const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
+  if (vw <= 0) return [];
+
+  // 1. Horizontal overflow detection
+  const scrollW = doc.documentElement.scrollWidth;
+  if (scrollW > vw + 4) {
+    issues.push({
+      kind: 'horizontal_overflow',
+      severity: 'error',
+      message: `Horizontal overflow detected on ${viewport} (${scrollW}px > ${vw}px viewport).`,
+    });
+  }
+
+  // 2. Responsive navigation health
+  const header = doc.querySelector<HTMLElement>('header');
+  if (header) {
+    const hRect = header.getBoundingClientRect();
+    if (hRect.height < 24 || win.getComputedStyle(header).display === 'none') {
+      issues.push({
+        kind: 'broken_navigation',
+        severity: 'error',
+        message: `Navigation header appears collapsed or hidden on ${viewport}.`,
+        targetId: header.getAttribute('data-rw-id') || 'site-navbar',
+      });
+    } else if (hRect.right > vw + 4) {
+      issues.push({
+        kind: 'broken_navigation',
+        severity: 'warning',
+        message: `Header navigation extends past viewport edge on ${viewport} (+${Math.round(hRect.right - vw)}px).`,
+        targetId: header.getAttribute('data-rw-id') || 'site-navbar',
+      });
+    }
+    if (viewport === 'mobile') {
+      const mobileTrigger = header.querySelector<HTMLElement>('button');
+      if (!mobileTrigger || mobileTrigger.getBoundingClientRect().width === 0) {
+        issues.push({
+          kind: 'broken_navigation',
+          severity: 'warning',
+          message: 'Mobile navigation menu trigger is not visible on mobile viewport.',
+          targetId: header.getAttribute('data-rw-id') || 'site-navbar',
+        });
+      }
+    }
+  }
+
+  // 3. Sibling interactive / card overlap check (bounded sample for zero UI lag)
+  const grids = Array.from(doc.querySelectorAll<HTMLElement>('main section [class*="grid"]')).slice(0, 10);
+  for (const grid of grids) {
+    if (isInsideInspector(grid)) continue;
+    const children = Array.from(grid.children)
+      .filter((c): c is HTMLElement => c instanceof HTMLElement && !isInsideInspector(c))
+      .slice(0, 8);
+    const rects = children
+      .map((c) => ({ el: c, r: c.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 8 && r.height > 8);
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i].r;
+        const b = rects[j].r;
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 6 && overlapY > 6) {
+          issues.push({
+            kind: 'element_overlap',
+            severity: 'warning',
+            message: `Overlapping sibling elements detected inside ${grid.getAttribute('data-rw-id') || 'grid container'} on ${viewport}.`,
+            targetId: rects[i].el.getAttribute('data-rw-id') || undefined,
+          });
+          break;
+        }
+      }
+      if (issues.length >= 6) break;
+    }
+    if (issues.length >= 6) break;
+  }
+
+  return issues;
+}
+

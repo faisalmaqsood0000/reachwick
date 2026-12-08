@@ -527,7 +527,7 @@ export function WrapConceptLandingPage() {
             <span>UK-based · We design, you handle material &amp; install</span>
           </div>
           <Link
-            to="/privacy-policy"
+            to="/privacy"
             className="underline underline-offset-4 hover:text-[#0E1015] dark:hover:text-white transition-colors self-start sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1935] rounded-sm"
           >
             Privacy Policy

@@ -23,16 +23,82 @@ import { ContactPage } from './pages/ContactPage';
 import { BookCallPage } from './pages/BookCallPage';
 import { ThankYouPage } from './pages/ThankYouPage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
-import { PublishedRuntimeRenderer } from './components/PublishedRuntimeRenderer';
+import {
+  PublishedRuntimeRenderer,
+  getPublishedRuntimePages,
+  subscribePublishedRuntimePages,
+} from './components/PublishedRuntimeRenderer';
+import type { RuntimeCreatedPageConfig } from './types/runtimeEditing';
 
 const AdminLayout = React.lazy(() =>
   import('./pages/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
 );
 
+function RuntimeCustomPage({ config }: { config: RuntimeCreatedPageConfig }) {
+  useEffect(() => {
+    if (config.seoTitle || config.title) {
+      document.title = config.seoTitle || config.title;
+    }
+  }, [config.seoTitle, config.title]);
+
+  return (
+    <div className="pt-28 pb-20 px-6 max-w-6xl mx-auto space-y-10" data-rw-id={`runtime-page-${config.slug.replace(/[^a-z0-9]/g, '-')}`}>
+      <section className="rounded-3xl bg-[#101114] text-white p-10 md:p-14 border border-white/10">
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#FF1935] mb-3">
+          ReachWick Studio Page
+        </p>
+        <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight leading-tight">
+          {config.title}
+        </h1>
+        {config.subtitle && (
+          <p className="mt-4 text-base md:text-lg text-white/75 max-w-2xl leading-relaxed">
+            {config.subtitle}
+          </p>
+        )}
+      </section>
+
+      {config.sections.map((sec) => (
+        <section
+          key={sec.instanceId}
+          data-rw-id={sec.instanceId}
+          className="rounded-2xl bg-white dark:bg-[#12151E] border border-[#E5E7EB] dark:border-white/10 p-8 md:p-10 shadow-sm"
+        >
+          <span className="inline-block text-[11px] font-bold uppercase tracking-widest text-[#FF1935] mb-2">
+            {sec.templateId.replace(/-/g, ' ')}
+          </span>
+          <h2 className="text-2xl md:text-3xl font-extrabold text-[#101114] dark:text-white">
+            {sec.title}
+          </h2>
+          {sec.subtitle && (
+            <p className="mt-3 text-sm md:text-base text-[#555B66] dark:text-white/70 max-w-2xl leading-relaxed">
+              {sec.subtitle}
+            </p>
+          )}
+          {sec.ctaLabel && sec.ctaHref && (
+            <div className="mt-6">
+              <a
+                href={sec.ctaHref}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#FF1935] text-white text-sm font-bold hover:bg-[#101114] transition-colors"
+              >
+                {sec.ctaLabel}
+              </a>
+            </div>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function FullSiteRoutes() {
   const { pathname } = useRouter();
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const [transitioning, setTransitioning] = useState(false);
+  const [runtimePages, setRuntimePages] = useState<RuntimeCreatedPageConfig[]>(() =>
+    getPublishedRuntimePages()
+  );
+
+  useEffect(() => subscribePublishedRuntimePages(setRuntimePages), []);
 
   useEffect(() => {
     setTransitioning(true);
@@ -56,6 +122,9 @@ function FullSiteRoutes() {
   }
 
   let page: React.ReactNode;
+  const matchedRuntimePage = runtimePages.find(
+    (rp) => (rp.slug.replace(/\/+$/, '') || '/') === cleanPath
+  );
 
   if (cleanPath === '/') {
     page = <HomePage />;
@@ -93,8 +162,10 @@ function FullSiteRoutes() {
     page = <BookCallPage />;
   } else if (cleanPath === '/thank-you') {
     page = <ThankYouPage />;
-  } else if (cleanPath === '/privacy-policy') {
+  } else if (cleanPath === '/privacy' || cleanPath === '/privacy-policy') {
     page = <PrivacyPolicyPage />;
+  } else if (matchedRuntimePage) {
+    page = <RuntimeCustomPage config={matchedRuntimePage} />;
   } else {
     page = <HomePage />;
   }

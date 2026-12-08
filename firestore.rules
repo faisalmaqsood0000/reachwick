@@ -167,7 +167,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['email', 'name', 'role', 'addedByUid', 'addedByEmail', 'createdAt'])
         && isValidString(data.email, 5, 200)
         && isValidString(data.name, 1, 120)
-        && (data.role == 'admin' || data.role == 'editor')
+        && data.role in ['super_admin', 'admin', 'developer', 'designer', 'content_editor', 'reviewer', 'editor']
         && isValidString(data.addedByUid, 1, 128)
         && isValidString(data.addedByEmail, 3, 200)
         && data.createdAt is timestamp;
@@ -300,7 +300,7 @@ service cloud.firestore {
           'connectionStatus', 'lastTestedAt', 'lastError', 'lastErrorCategory',
           'hasApiKey', 'keySource', 'keyHint', 'updatedByUid', 'updatedByEmail', 'updatedAt'
         ])
-        && data.provider in ['gemini', 'openai', 'anthropic', 'deepseek', 'openrouter', 'groq', 'custom']
+        && data.provider in ['gemini', 'openai', 'anthropic', 'deepseek', 'openrouter', 'groq', 'mistral', 'ollama', 'custom']
         && isValidString(data.name, 1, 80)
         && data.enabled is bool
         && isValidString(data.baseUrl, 0, 500)
@@ -325,7 +325,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'schemaVersion', 'revision', 'releaseId', 'publishedAt', 'etag',
-          'operationsJson', 'seoOverridesJson', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+          'operationsJson', 'seoOverridesJson', 'runtimePagesJson', 'updatedByUid', 'updatedByEmail', 'updatedAt'
         ])
         && data.schemaVersion is int && data.schemaVersion == 1
         && data.revision is int && data.revision >= 0
@@ -334,6 +334,7 @@ service cloud.firestore {
         && isValidString(data.etag, 0, 120)
         && isValidString(data.operationsJson, 2, 200000)
         && isValidString(data.seoOverridesJson, 2, 32000)
+        && (!('runtimePagesJson' in data) || isValidString(data.runtimePagesJson, 2, 64000))
         && isValidString(data.updatedByUid, 1, 128)
         && isValidString(data.updatedByEmail, 3, 200)
         && data.updatedAt is timestamp;
@@ -359,6 +360,37 @@ service cloud.firestore {
         && isValidString(data.publishedByUid, 1, 128)
         && isValidString(data.publishedByEmail, 3, 200)
         && data.createdAt is timestamp;
+    }
+
+    function isValidStudioWorkspace(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'projectId', 'name', 'status', 'version',
+          'activePagePath', 'viewport', 'modifiedPages',
+          'operationsJson', 'seoOverridesJson', 'runtimePagesJson', 'conversationJson',
+          'ownerUid', 'ownerEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'projectId', 'name', 'status', 'version',
+          'activePagePath', 'viewport', 'modifiedPages',
+          'operationsJson', 'seoOverridesJson', 'runtimePagesJson', 'conversationJson',
+          'ownerUid', 'ownerEmail', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.workspaceId, 1, 100)
+        && isValidString(data.projectId, 1, 80)
+        && isValidString(data.name, 1, 120)
+        && data.status in ['active', 'published', 'archived', 'discarded']
+        && data.version is int && data.version >= 1
+        && isValidString(data.activePagePath, 1, 200)
+        && data.viewport in ['desktop', 'tablet', 'mobile']
+        && isValidStringList(data.modifiedPages, 30)
+        && isValidString(data.operationsJson, 2, 200000)
+        && isValidString(data.seoOverridesJson, 2, 32000)
+        && isValidString(data.runtimePagesJson, 2, 64000)
+        && isValidString(data.conversationJson, 2, 120000)
+        && isValidString(data.ownerUid, 1, 128)
+        && isValidString(data.ownerEmail, 3, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // ---------------------------------------------------------
@@ -842,7 +874,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'schemaVersion', 'revision', 'releaseId', 'publishedAt', 'etag',
-          'operationsJson', 'seoOverridesJson', 'updatedByUid', 'updatedByEmail', 'updatedAt'
+          'operationsJson', 'seoOverridesJson', 'runtimePagesJson', 'updatedByUid', 'updatedByEmail', 'updatedAt'
         ]);
 
       allow delete: if false;
@@ -865,6 +897,51 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /studioWorkspaces/{workspaceId} (Admin-Only Owner-Isolated Persistent Draft Mirror)
+    // ---------------------------------------------------------
+    match /studioWorkspaces/{workspaceId} {
+      allow get: if isVerifiedUser()
+        && isValidId(workspaceId)
+        && isAdmin()
+        && (existing().ownerUid == request.auth.uid || isBootstrappedOwner());
+
+      allow list: if isVerifiedUser()
+        && isAdmin()
+        && (resource.data.ownerUid == request.auth.uid || isBootstrappedOwner());
+
+      allow create: if isVerifiedUser()
+        && isAdmin()
+        && isValidId(workspaceId)
+        && isValidStudioWorkspace(incoming())
+        && incoming().workspaceId == workspaceId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isAdmin()
+        && isValidId(workspaceId)
+        && (existing().ownerUid == request.auth.uid || isBootstrappedOwner())
+        && isValidStudioWorkspace(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'projectId', 'name', 'status', 'version',
+          'activePagePath', 'viewport', 'modifiedPages',
+          'operationsJson', 'seoOverridesJson', 'runtimePagesJson', 'conversationJson',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(workspaceId)
+        && isAdmin()
+        && (existing().ownerUid == request.auth.uid || isBootstrappedOwner());
     }
   }
 }

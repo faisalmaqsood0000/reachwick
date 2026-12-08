@@ -12,6 +12,7 @@ import type {
   BackupSnapshotRecord,
   BackupStorageSummary,
   ImmutableAuditEntry,
+  PersistentBuildJob,
   PublishedRuntimeBundle,
   PublishingEventLog,
   RuntimeEditOperation,
@@ -23,6 +24,13 @@ import type {
   StudioGovernanceSettings,
   UnifiedReleaseRecord,
 } from '../src/types/runtimeEditing.ts';
+import {
+  detectSensitiveSourceChange,
+  generatePatchUnifiedDiff,
+  redactSensitiveLogOutput,
+  resolveSafeSourceFileWithSymlinkGuard,
+  validateSourceWorkspaceTypecheck,
+} from './studioSourceDevEngine.ts';
 import {
   getActiveDraftWorkspace,
   getActivePublishedBundle,
@@ -81,6 +89,7 @@ const GOVERNANCE_FILE = path.resolve(PUBLISHING_DATA_DIR, 'studio-governance.jso
 const AI_USAGE_FILE = path.resolve(PUBLISHING_DATA_DIR, 'ai-usage-ledger.json');
 const AI_USAGE_LIMITS_FILE = path.resolve(PUBLISHING_DATA_DIR, 'ai-usage-limits.json');
 const SOURCE_WORKSPACE_FILE = path.resolve(PUBLISHING_DATA_DIR, 'source-workspace.json');
+const BUILD_JOBS_FILE = path.resolve(PUBLISHING_DATA_DIR, 'build-jobs.json');
 const EMERGENCY_STATE_FILE = path.resolve(PUBLISHING_DATA_DIR, 'emergency-state.json');
 
 const COMPONENT_REGISTRY_VERSION = 'reachwick-registry-1.2.0';
@@ -89,11 +98,14 @@ const PROJECT_ID = firebaseConfig.projectId || 'reachwick-studio';
 // Global strict counters for automated build-policy verification
 let totalProductionBuildInvocations = 0;
 let buildMutexLocked = false;
+let activeBuildJobId: string | null = null;
+let activeBuildCancelRequested = false;
 let sourceBuildRetryCounter = 0;
 const MAX_BUILD_RETRIES = 2;
 
 export const DEFAULT_STUDIO_GOVERNANCE_SETTINGS: StudioGovernanceSettings = {
   editingMode: 'hybrid',
+  developmentMode: 'auto',
   preferRuntimeEditing: true,
   autoSaveDrafts: true,
   productionBuildOnEveryMessage: false,
@@ -109,9 +121,13 @@ export const DEFAULT_STUDIO_GOVERNANCE_SETTINGS: StudioGovernanceSettings = {
   multiProviderAI: true,
   dynamicModelSelection: true,
   intelligenceLevelsEnabled: true,
+  contextAwareEditing: true,
+  persistentWorkspaces: true,
   aiUsageTracking: true,
   protectExistingWebsite: true,
   isolatedBuildExecution: true,
+  silentPaidApiFallback: false,
+  unrestrictedCommandExecution: false,
 };
 
 export const DEFAULT_AI_USAGE_LIMITS: AiUsageLimitsConfig = {
@@ -294,13 +310,15 @@ export function updateStudioGovernanceSettings(
     secureSourceWorkspace: true,
     protectExistingWebsite: true,
     isolatedBuildExecution: true,
+    silentPaidApiFallback: false,
+    unrestrictedCommandExecution: false,
   };
   atomicWrite(GOVERNANCE_FILE, JSON.stringify(next, null, 2));
   appendAuditLog({
     action: 'security_setting_changed',
     actor,
     status: 'success',
-    summary: `Updated Studio governance settings (mode=${next.editingMode}, directRuntime=${next.directRuntimePublishing})`,
+    summary: `Updated Studio governance settings (mode=${next.editingMode}, devMode=${next.developmentMode}, directRuntime=${next.directRuntimePublishing})`,
   });
   return next;
 }
@@ -972,7 +990,11 @@ export function executeUnifiedRuntimePublish(params: {
     });
   }
 
-  const result = publishRuntimeWorkspace(params);
+  const result = publishRuntimeWorkspace({
+    ...params,
+    selectedPagePath: params.pagePath,
+    allowBaseRevisionOverride: params.confirmVersionConflict,
+  });
 
   if (!result.ok) {
     appendAuditLog({
@@ -1286,6 +1308,8 @@ export function executeSelectiveRecovery(params: {
   pagePath?: string;
   targetId?: string;
   propertyName?: string;
+  sourceReleaseId?: string;
+  filePath?: string;
   applyMode: 'draft' | 'publish_direct';
   explicitApproval?: boolean;
   adminEmail: string;
@@ -1295,20 +1319,94 @@ export function executeSelectiveRecovery(params: {
   restoredCount: number;
   warnings: string[];
   workspace?: StudioDraftWorkspace;
+  sourceWorkspace?: SourceWorkspaceState;
   published?: PublishedRuntimeBundle;
   unifiedRelease?: UnifiedReleaseRecord;
 } | { ok: false; status: number; error: string } {
+  if (params.scope === 'source_file') {
+    const filePath = (params.filePath || params.targetId || '').trim();
+    const safeCheck = resolveSafeSourceFileWithSymlinkGuard(filePath);
+    if (!safeCheck.ok) {
+      return { ok: false, status: 403, error: safeCheck.error };
+    }
+    const sourceReleases = listUnifiedReleases().filter((r) => r.releaseType === 'source');
+    const targetRelease = params.sourceReleaseId
+      ? sourceReleases.find((r) => r.releaseId === params.sourceReleaseId)
+      : sourceReleases.find((r) => r.changedFiles.includes(safeCheck.normalizedRel));
+    if (!targetRelease) {
+      return {
+        ok: false,
+        status: 404,
+        error: `No verified source release artifact found containing '${safeCheck.normalizedRel}'.`,
+      };
+    }
+    const safeArtName = path.basename(targetRelease.artifactReference);
+    const absArt = path.resolve(SOURCE_ARTIFACTS_DIR, safeArtName);
+    if (!absArt.startsWith(SOURCE_ARTIFACTS_DIR + path.sep) || !fs.existsSync(absArt)) {
+      return {
+        ok: false,
+        status: 404,
+        error: `Verified source artifact '${targetRelease.artifactReference}' not found on disk.`,
+      };
+    }
+    const raw = fs.readFileSync(absArt, 'utf8');
+    if (sha256(raw) !== targetRelease.artifactChecksum) {
+      return {
+        ok: false,
+        status: 422,
+        error: `Checksum verification failed for artifact '${targetRelease.artifactReference}'.`,
+      };
+    }
+    const art = JSON.parse(raw) as {
+      files?: Record<string, string>;
+      previousFiles?: Record<string, string | null>;
+    };
+    const historicalContent =
+      art.previousFiles && typeof art.previousFiles[safeCheck.normalizedRel] === 'string'
+        ? art.previousFiles[safeCheck.normalizedRel]
+        : art.files?.[safeCheck.normalizedRel];
+
+    if (typeof historicalContent !== 'string') {
+      return {
+        ok: false,
+        status: 404,
+        error: `File '${safeCheck.normalizedRel}' was not present as restorable text in artifact '${targetRelease.releaseId}'.`,
+      };
+    }
+
+    // Selective source-file recovery always stages into isolated Source Workspace (buildCount = 0)
+    const staged = stageSourceWorkspacePatch({
+      filePath: safeCheck.normalizedRel,
+      proposedContent: historicalContent,
+      summary: `Selective source-file recovery from ${targetRelease.releaseId} (${safeCheck.normalizedRel})`,
+      adminEmail: params.adminEmail,
+    });
+    if (!staged.ok) return { ok: false, status: staged.status, error: staged.error };
+
+    appendAuditLog({
+      action: 'selective_recovery',
+      actor: params.adminEmail,
+      status: 'success',
+      releaseId: targetRelease.releaseId,
+      workspaceId: staged.workspace.workspaceId,
+      summary: `Staged selective source-file recovery of ${safeCheck.normalizedRel} from ${targetRelease.releaseId} into isolated workspace (buildCount=0)`,
+      metadata: { scope: 'source_file', buildCount: 0 },
+    });
+
+    return {
+      ok: true,
+      mode: 'draft',
+      restoredCount: 1,
+      warnings: [
+        'Selective source-file recovery has been staged into the isolated Source Development Workspace (0 production builds executed). Review diff and run controlled build & approval to deploy.',
+      ],
+      sourceWorkspace: staged.workspace,
+    };
+  }
+
   const sourceBundle = getStoredRevisionBundle(params.targetRevision);
   if (!sourceBundle) {
     return { ok: false, status: 404, error: `Revision v${params.targetRevision} not found.` };
-  }
-
-  if (params.scope === 'source_file') {
-    return {
-      ok: false,
-      status: 400,
-      error: 'Selective source-file recovery must enter the Source Development Workspace and follow the controlled build & approval workflow.',
-    };
   }
 
   const current = getActivePublishedBundle();
@@ -1328,6 +1426,8 @@ export function executeSelectiveRecovery(params: {
               op.targetElementId.startsWith(`${params.targetId}__`) ||
               op.affectedComponents.includes(params.targetId))
         );
+      case 'operation':
+        return Boolean(params.targetId && op.id === params.targetId);
       case 'global_design':
         return op.modificationType === 'updateDesignToken';
       case 'header':
@@ -1529,34 +1629,96 @@ export function executeSelectiveRecovery(params: {
 // ============================================================================
 
 const ALLOWED_SOURCE_ROOT = path.resolve(ROOT_DIR, 'src');
-const BLOCKED_SOURCE_PATTERNS = [
-  /\.env/i,
-  /firebase/i,
-  /firestore\.rules/i,
-  /server\.ts/i,
-  /package\.json/i,
-  /recovery/i,
-  /auth/i,
-];
 
-function resolveSafeSourceFile(relativePath: string): { ok: true; absPath: string; normalizedRel: string } | { ok: false; error: string } {
-  const cleaned = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!cleaned.startsWith('src/') || cleaned.includes('..')) {
-    return { ok: false, error: 'Source workspace only allows paths strictly inside src/.' };
+function resolveSafeSourceFile(
+  relativePath: string
+): { ok: true; absPath: string; normalizedRel: string } | { ok: false; error: string } {
+  return resolveSafeSourceFileWithSymlinkGuard(relativePath);
+}
+
+// Persistent Build Jobs Ledger (Phase 10.4 & 10.8)
+function readBuildJobsRaw(): PersistentBuildJob[] {
+  ensureDirs();
+  if (!fs.existsSync(BUILD_JOBS_FILE)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(BUILD_JOBS_FILE, 'utf8')) as PersistentBuildJob[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
-  if (!/\.(tsx|ts|css)$/.test(cleaned)) {
-    return { ok: false, error: 'Only .ts, .tsx, and .css source files may be inspected or patched.' };
+}
+
+function saveBuildJobRecord(job: PersistentBuildJob): void {
+  const existing = readBuildJobsRaw();
+  const idx = existing.findIndex((j) => j.jobId === job.jobId);
+  if (idx >= 0) {
+    existing[idx] = job;
+  } else {
+    existing.unshift(job);
   }
-  for (const rx of BLOCKED_SOURCE_PATTERNS) {
-    if (rx.test(cleaned)) {
-      return { ok: false, error: `Security policy blocks editing protected file pattern: ${cleaned}` };
-    }
+  atomicWrite(BUILD_JOBS_FILE, JSON.stringify(existing.slice(0, 100), null, 2));
+}
+
+export function listBuildJobs(limit = 30): PersistentBuildJob[] {
+  return readBuildJobsRaw().slice(0, Math.max(1, Math.min(limit, 100)));
+}
+
+export function getBuildJobById(jobId: string): PersistentBuildJob | null {
+  return readBuildJobsRaw().find((j) => j.jobId === jobId) || null;
+}
+
+export function cancelBuildJob(
+  jobId: string,
+  adminEmail: string
+): { ok: true; job: PersistentBuildJob } | { ok: false; status: number; error: string } {
+  const job = getBuildJobById(jobId);
+  if (!job) return { ok: false, status: 404, error: `Build job ${jobId} not found.` };
+  if (job.status !== 'queued' && job.status !== 'running') {
+    return { ok: false, status: 409, error: `Build job ${jobId} is already in terminal state '${job.status}'.` };
   }
-  const absPath = path.resolve(ROOT_DIR, cleaned);
-  if (!absPath.startsWith(ALLOWED_SOURCE_ROOT + path.sep)) {
-    return { ok: false, error: 'Path traversal blocked outside src/ boundary.' };
+  if (activeBuildJobId === jobId) {
+    activeBuildCancelRequested = true;
   }
-  return { ok: true, absPath, normalizedRel: cleaned };
+  const now = new Date().toISOString();
+  const updated: PersistentBuildJob = {
+    ...job,
+    status: 'cancelled',
+    finishedAt: now,
+    durationMs: Math.max(0, Date.now() - Date.parse(job.startedAt)),
+    cancelledBy: maskActor(adminEmail),
+    logs: `${job.logs}\n[CANCELLED by ${maskActor(adminEmail)} at ${now}]`.trim(),
+  };
+  saveBuildJobRecord(updated);
+  appendAuditLog({
+    action: 'build_cancelled',
+    actor: adminEmail,
+    status: 'rolled_back',
+    workspaceId: job.workspaceId,
+    summary: `Cancelled build job ${jobId}`,
+  });
+  return { ok: true, job: updated };
+}
+
+export function exportBuildJobLogs(jobId: string): { ok: true; fileName: string; content: string } | { ok: false; status: number; error: string } {
+  const job = getBuildJobById(jobId);
+  if (!job) return { ok: false, status: 404, error: `Build job ${jobId} not found.` };
+  const header = [
+    `# ReachWick Studio Build Job Log Export`,
+    `Job ID: ${job.jobId}`,
+    `Workspace ID: ${job.workspaceId}`,
+    `Status: ${job.status}`,
+    `Exit Code: ${job.exitCode ?? 'N/A'}`,
+    `Started: ${job.startedAt}`,
+    `Finished: ${job.finishedAt || 'In progress'}`,
+    `Duration: ${job.durationMs} ms`,
+    `Source Revision: ${job.sourceRevision}`,
+    `Runtime Revision: v${job.runtimeRevision}`,
+    `Warnings: ${job.warningCount} | Errors: ${job.errorCount}`,
+    `Failing Files: ${job.failingFiles.length ? job.failingFiles.join(', ') : 'None'}`,
+    `--- LOG OUTPUT (SECRETS REDACTED) ---`,
+    redactSensitiveLogOutput(job.logs || '(no output)'),
+  ].join('\n');
+  return { ok: true, fileName: `${job.jobId}.log`, content: header };
 }
 
 export function listEditableSourceFiles(): string[] {
@@ -1564,6 +1726,7 @@ export function listEditableSourceFiles(): string[] {
   const walk = (dir: string) => {
     if (!fs.existsSync(dir)) return;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name === 'admin' || entry.name === 'context') continue;
@@ -1617,12 +1780,25 @@ export function stageSourceWorkspacePatch(params: {
   proposedContent: string;
   summary: string;
   adminEmail: string;
-}): { ok: true; workspace: SourceWorkspaceState; buildCount: number } | { ok: false; status: number; error: string } {
+  changeType?: 'modify' | 'create' | 'rename' | 'delete';
+  renamedFrom?: string;
+  expectedBaseFileChecksum?: string;
+}): { ok: true; workspace: SourceWorkspaceState; patch: SourceWorkspacePatch; buildCount: number } | { ok: false; status: number; error: string } {
   const check = resolveSafeSourceFile(params.filePath);
   if (!check.ok) return { ok: false, status: 403, error: check.error };
 
+  if (params.changeType === 'rename' && params.renamedFrom) {
+    const fromCheck = resolveSafeSourceFile(params.renamedFrom);
+    if (!fromCheck.ok) return { ok: false, status: 403, error: `Invalid rename source: ${fromCheck.error}` };
+  }
+
   // Scan proposed source code to prevent credential exfiltration or unsafe execution
-  if (/(process\.env|child_process|eval\s*\(|Function\s*\(|document\.cookie|localStorage\.getItem\(['"]token)/i.test(params.proposedContent)) {
+  if (
+    params.changeType !== 'delete' &&
+    /(process\.env|child_process|eval\s*\(|Function\s*\(|document\.cookie|localStorage\.getItem\(['"]token)/i.test(
+      params.proposedContent
+    )
+  ) {
     return {
       ok: false,
       status: 422,
@@ -1630,19 +1806,41 @@ export function stageSourceWorkspacePatch(params: {
     };
   }
 
-  const previousContent = fs.existsSync(check.absPath)
-    ? fs.readFileSync(check.absPath, 'utf8')
-    : '';
-  const changeType = fs.existsSync(check.absPath) ? 'modify' : 'create';
+  const fileExists = fs.existsSync(check.absPath);
+  const previousContent = fileExists ? fs.readFileSync(check.absPath, 'utf8') : '';
+  const currentChecksum = fileExists ? sha256(previousContent) : undefined;
+
+  // Base-file conflict detection
+  if (
+    params.expectedBaseFileChecksum &&
+    currentChecksum &&
+    params.expectedBaseFileChecksum !== currentChecksum
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Source file conflict detected on ${check.normalizedRel}: underlying file changed since last read. Refresh before staging.`,
+    };
+  }
+
+  const resolvedChangeType: SourceWorkspacePatch['changeType'] =
+    params.changeType || (fileExists ? 'modify' : 'create');
+
+  const sensitivity = detectSensitiveSourceChange(check.normalizedRel, params.proposedContent || '');
 
   const ws = getSourceWorkspaceState(params.adminEmail);
   const patch: SourceWorkspacePatch = {
     patchId: `patch-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
     filePath: check.normalizedRel,
-    changeType,
-    summary: params.summary.slice(0, 240) || `Updated ${check.normalizedRel}`,
+    changeType: resolvedChangeType,
+    renamedFrom: params.renamedFrom,
+    summary: params.summary.slice(0, 240) || `${resolvedChangeType} ${check.normalizedRel}`,
     previousContent,
-    proposedContent: params.proposedContent,
+    proposedContent: resolvedChangeType === 'delete' ? '' : params.proposedContent,
+    baseFileChecksum: currentChecksum,
+    approvalStatus: 'pending',
+    requiresSensitiveApproval: sensitivity.requiresSensitiveApproval,
+    sensitiveReason: sensitivity.reasons.join('; ') || undefined,
     createdAt: new Date().toISOString(),
     createdBy: maskActor(params.adminEmail),
     undone: false,
@@ -1659,12 +1857,89 @@ export function stageSourceWorkspacePatch(params: {
     actor: params.adminEmail,
     status: 'success',
     workspaceId: ws.workspaceId,
-    summary: `Staged isolated source patch on ${check.normalizedRel} (0 production builds executed)`,
-    metadata: { buildCount: 0, totalStagedPatches: ws.patches.filter((p) => !p.undone).length },
+    summary: `Staged isolated source patch (${resolvedChangeType}) on ${check.normalizedRel} (0 production builds executed)`,
+    metadata: {
+      buildCount: 0,
+      requiresSensitiveApproval: sensitivity.requiresSensitiveApproval,
+      totalStagedPatches: ws.patches.filter((p) => !p.undone).length,
+    },
   });
 
   // CRITICAL BUILD POLICY: Staging source patches NEVER triggers a production build!
-  return { ok: true, workspace: ws, buildCount: 0 };
+  return { ok: true, workspace: ws, patch, buildCount: 0 };
+}
+
+export function approveRejectSourcePatch(params: {
+  patchId: string;
+  decision: 'approved' | 'rejected' | 'pending';
+  approveSensitive?: boolean;
+  adminEmail: string;
+}): { ok: true; workspace: SourceWorkspaceState; patch: SourceWorkspacePatch; buildCount: 0 } | { ok: false; status: number; error: string } {
+  const ws = getSourceWorkspaceState(params.adminEmail);
+  const patch = ws.patches.find((p) => p.patchId === params.patchId);
+  if (!patch) return { ok: false, status: 404, error: `Patch ${params.patchId} not found.` };
+
+  if (params.decision === 'approved' && patch.requiresSensitiveApproval && !params.approveSensitive) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Patch ${params.patchId} modifies sensitive logic (${patch.sensitiveReason || 'protected area'}). Explicit sensitive approval confirmation is required.`,
+    };
+  }
+
+  patch.approvalStatus = params.decision;
+  if (params.decision === 'approved' && patch.requiresSensitiveApproval && params.approveSensitive) {
+    patch.sensitiveApprovedBy = maskActor(params.adminEmail);
+  }
+  ws.updatedAt = new Date().toISOString();
+  ws.updatedBy = maskActor(params.adminEmail);
+  atomicWrite(SOURCE_WORKSPACE_FILE, JSON.stringify(ws, null, 2));
+
+  appendAuditLog({
+    action: 'source_patch_reviewed',
+    actor: params.adminEmail,
+    status: 'success',
+    workspaceId: ws.workspaceId,
+    summary: `Marked source patch ${patch.patchId} (${patch.filePath}) as ${params.decision} (buildCount=0)`,
+    metadata: { buildCount: 0 },
+  });
+
+  return { ok: true, workspace: ws, patch, buildCount: 0 };
+}
+
+export function getSourceWorkspaceDiffs(adminEmail: string) {
+  const ws = getSourceWorkspaceState(adminEmail);
+  const active = ws.patches.filter((p) => !p.undone);
+  return {
+    workspaceId: ws.workspaceId,
+    baseSourceRevision: ws.baseSourceRevision,
+    currentSourceRevision: computeSourceRevisionHash(),
+    hasBaseDrift: ws.baseSourceRevision !== computeSourceRevisionHash(),
+    patchCount: active.length,
+    diffs: active.map((p) => ({
+      ...generatePatchUnifiedDiff(p),
+      approvalStatus: p.approvalStatus || 'pending',
+      requiresSensitiveApproval: Boolean(p.requiresSensitiveApproval),
+      sensitiveReason: p.sensitiveReason,
+    })),
+  };
+}
+
+export async function runSourceWorkspaceValidation(adminEmail: string) {
+  const ws = getSourceWorkspaceState(adminEmail);
+  const active = ws.patches.filter((p) => !p.undone && p.approvalStatus !== 'rejected');
+  const result = await validateSourceWorkspaceTypecheck(active);
+  ws.lastTypecheck = {
+    ok: result.ok,
+    checkedAt: result.checkedAt,
+    durationMs: result.durationMs,
+    errorCount: result.errorCount,
+    output: result.output,
+  };
+  ws.updatedAt = result.checkedAt;
+  ws.updatedBy = maskActor(adminEmail);
+  atomicWrite(SOURCE_WORKSPACE_FILE, JSON.stringify(ws, null, 2));
+  return { ok: true as const, validation: result, workspace: ws, buildCount: 0 as const };
 }
 
 export function undoRedoSourcePatch(params: {
@@ -1691,6 +1966,7 @@ export function undoRedoSourcePatch(params: {
 export function getProductionBuildMetrics(): {
   totalProductionBuildInvocations: number;
   buildInProgress: boolean;
+  activeBuildJobId: string | null;
   maxRetries: number;
   retriesUsed: number;
   pendingJobsDisabled: boolean;
@@ -1699,6 +1975,7 @@ export function getProductionBuildMetrics(): {
   return {
     totalProductionBuildInvocations,
     buildInProgress: buildMutexLocked,
+    activeBuildJobId,
     maxRetries: MAX_BUILD_RETRIES,
     retriesUsed: sourceBuildRetryCounter,
     pendingJobsDisabled: emerg.deploymentJobsDisabled,
@@ -1710,8 +1987,15 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
   explicitApproval: boolean;
   dryRunNoBuild?: boolean;
 }): Promise<
-  | { ok: true; release: UnifiedReleaseRecord; buildCount: number; artifactChecksum: string; workspace: SourceWorkspaceState }
-  | { ok: false; status: number; error: string; buildCount: number }
+  | {
+      ok: true;
+      release: UnifiedReleaseRecord;
+      buildJob: PersistentBuildJob;
+      buildCount: number;
+      artifactChecksum: string;
+      workspace: SourceWorkspaceState;
+    }
+  | { ok: false; status: number; error: string; buildCount: number; buildJob?: PersistentBuildJob }
 > {
   if (!params.explicitApproval) {
     return {
@@ -1748,19 +2032,69 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
   }
 
   const ws = getSourceWorkspaceState(params.adminEmail);
-  const activePatches = ws.patches.filter((p) => !p.undone);
+  const activePatches = ws.patches.filter((p) => !p.undone && p.approvalStatus !== 'rejected');
   if (activePatches.length === 0) {
-    return { ok: false, status: 400, error: 'No staged source-code patches to publish.', buildCount: 0 };
+    return { ok: false, status: 400, error: 'No approved/pending staged source-code patches to publish.', buildCount: 0 };
+  }
+
+  // Enforce sensitive-change explicit approval gate
+  const unapprovedSensitive = activePatches.find(
+    (p) => p.requiresSensitiveApproval && !p.sensitiveApprovedBy
+  );
+  if (unapprovedSensitive) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Patch ${unapprovedSensitive.patchId} (${unapprovedSensitive.filePath}) requires explicit sensitive-change approval (${unapprovedSensitive.sensitiveReason}) before building.`,
+      buildCount: 0,
+    };
   }
 
   buildMutexLocked = true;
-  const startedAt = new Date().toISOString();
-  const jobId = `bld-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+  const startedMs = Date.now();
+  const startedAt = new Date(startedMs).toISOString();
+  const jobId = `bld-${startedMs}-${crypto.randomBytes(2).toString('hex')}`;
+  activeBuildJobId = jobId;
+  activeBuildCancelRequested = false;
+
+  const activeRuntime = getActivePublishedBundle();
+  const initialJob: PersistentBuildJob = {
+    jobId,
+    workspaceId: ws.workspaceId,
+    sourceRevision: computeSourceRevisionHash(),
+    runtimeRevision: activeRuntime.revision,
+    status: 'running',
+    exitCode: null,
+    startedAt,
+    finishedAt: null,
+    durationMs: 0,
+    retryCount: sourceBuildRetryCounter,
+    warningCount: 0,
+    errorCount: 0,
+    buildCount: 1,
+    failingFiles: [],
+    logs: `[${startedAt}] Queued combined production build ${jobId} for ${activePatches.length} patch(es).`,
+    triggeredBy: maskActor(params.adminEmail),
+  };
+  saveBuildJobRecord(initialJob);
+
   const backupOriginals: Record<string, string | null> = {};
+
+  const restoreOriginals = () => {
+    for (const [rel, orig] of Object.entries(backupOriginals)) {
+      const safe = resolveSafeSourceFile(rel);
+      if (safe.ok) {
+        if (orig === null) {
+          if (fs.existsSync(safe.absPath)) fs.unlinkSync(safe.absPath);
+        } else {
+          fs.writeFileSync(safe.absPath, orig, 'utf8');
+        }
+      }
+    }
+  };
 
   try {
     // 1. Pre-publish verified backup of existing source files + runtime bundle
-    const activeRuntime = getActivePublishedBundle();
     const prevSourceFiles: Record<string, string> = {};
     for (const p of activePatches) {
       const safe = resolveSafeSourceFile(p.filePath);
@@ -1771,6 +2105,14 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
         prevSourceFiles[safe.normalizedRel] = content;
       } else {
         backupOriginals[safe.normalizedRel] = null;
+      }
+      if (p.changeType === 'rename' && p.renamedFrom) {
+        const oldSafe = resolveSafeSourceFile(p.renamedFrom);
+        if (oldSafe.ok && fs.existsSync(oldSafe.absPath)) {
+          const origOld = fs.readFileSync(oldSafe.absPath, 'utf8');
+          backupOriginals[oldSafe.normalizedRel] = origOld;
+          prevSourceFiles[oldSafe.normalizedRel] = origOld;
+        }
       }
     }
 
@@ -1783,17 +2125,25 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
       sourceFilesSnapshot: prevSourceFiles,
     });
 
-    // 2. Apply staged source patches
+    // 2. Apply staged source patches cleanly (with automatic rollback on any failure)
     const nextSourceFiles: Record<string, string> = {};
     for (const p of activePatches) {
       const safe = resolveSafeSourceFile(p.filePath);
       if (!safe.ok) throw new Error(safe.error);
-      fs.mkdirSync(path.dirname(safe.absPath), { recursive: true });
-      fs.writeFileSync(safe.absPath, p.proposedContent, 'utf8');
-      nextSourceFiles[safe.normalizedRel] = p.proposedContent;
+      if (p.changeType === 'delete') {
+        if (fs.existsSync(safe.absPath)) fs.unlinkSync(safe.absPath);
+      } else {
+        if (p.changeType === 'rename' && p.renamedFrom) {
+          const oldSafe = resolveSafeSourceFile(p.renamedFrom);
+          if (oldSafe.ok && fs.existsSync(oldSafe.absPath)) fs.unlinkSync(oldSafe.absPath);
+        }
+        fs.mkdirSync(path.dirname(safe.absPath), { recursive: true });
+        fs.writeFileSync(safe.absPath, p.proposedContent, 'utf8');
+        nextSourceFiles[safe.normalizedRel] = p.proposedContent;
+      }
     }
 
-    // 3. Run single combined TypeScript & Vite production build (buildCount = 1)
+    // 3. Run pre-build isolated TypeScript validation + single combined production build (buildCount = 1)
     appendAuditLog({
       action: 'build_started',
       actor: params.adminEmail,
@@ -1804,28 +2154,92 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
 
     totalProductionBuildInvocations += 1;
     let logSnippet = '';
+    let warningCount = 0;
+
     if (!params.dryRunNoBuild) {
+      // Pre-build tsc --noEmit verification
+      try {
+        await execFileAsync('npx', ['tsc', '--noEmit'], {
+          cwd: ROOT_DIR,
+          timeout: 60_000,
+          maxBuffer: 4 * 1024 * 1024,
+        });
+      } catch (tscErr: unknown) {
+        sourceBuildRetryCounter += 1;
+        restoreOriginals();
+        const e = tscErr as { stdout?: string; stderr?: string; message?: string; code?: number };
+        const rawErr = redactSensitiveLogOutput(`${e.stdout || ''}\n${e.stderr || ''}\n${e.message || ''}`.trim());
+        const failingFiles = Array.from(
+          new Set([...rawErr.matchAll(/((?:src|server)\/[A-Za-z0-9_./-]+\.tsx?)\(\d+,\d+\):/g)].map((m) => m[1]))
+        );
+        const failedJob: PersistentBuildJob = {
+          ...initialJob,
+          status: 'failed',
+          exitCode: typeof e.code === 'number' ? e.code : 2,
+          finishedAt: new Date().toISOString(),
+          durationMs: Date.now() - startedMs,
+          errorCount: Math.max(1, failingFiles.length),
+          failingFiles,
+          logs: `${initialJob.logs}\n[TYPECHECK FAILED]\n${rawErr.slice(-3000)}`,
+        };
+        saveBuildJobRecord(failedJob);
+        appendAuditLog({
+          action: 'build_failed',
+          actor: params.adminEmail,
+          status: 'failed',
+          workspaceId: ws.workspaceId,
+          summary: `Pre-build TypeScript check failed for ${jobId}; active production files restored untouched.`,
+        });
+        return {
+          ok: false,
+          status: 422,
+          error: `TypeScript check failed before production bundle; live files untouched. ${rawErr.slice(0, 280)}`,
+          buildCount: 1,
+          buildJob: failedJob,
+        };
+      }
+
+      if (activeBuildCancelRequested) {
+        restoreOriginals();
+        const cancelled = getBuildJobById(jobId) || { ...initialJob, status: 'cancelled' as const };
+        return { ok: false, status: 409, error: `Build job ${jobId} was cancelled.`, buildCount: 1, buildJob: cancelled };
+      }
+
       try {
         const { stdout, stderr } = await execFileAsync('npm', ['run', 'build'], {
           cwd: ROOT_DIR,
           timeout: 120_000,
-          maxBuffer: 4 * 1024 * 1024,
+          maxBuffer: 6 * 1024 * 1024,
         });
-        logSnippet = `${stdout}\n${stderr}`.trim().slice(-1200);
+        const fullOut = redactSensitiveLogOutput(`${stdout}\n${stderr}`.trim());
+        warningCount = (fullOut.match(/\bwarning\b/gi) || []).length;
+        logSnippet = fullOut.slice(-2400);
+
+        // Verify required Hostinger build outputs exist post-build
+        const distIndex = path.resolve(ROOT_DIR, 'dist', 'index.html');
+        const serverBundle = path.resolve(ROOT_DIR, 'server.bundle.mjs');
+        if (!fs.existsSync(distIndex) || !fs.existsSync(serverBundle)) {
+          throw new Error('Build output verification failed: missing dist/index.html or server.bundle.mjs.');
+        }
       } catch (buildErr: unknown) {
         sourceBuildRetryCounter += 1;
-        // Restore original source files immediately so broken build never affects live app!
-        for (const [rel, orig] of Object.entries(backupOriginals)) {
-          const safe = resolveSafeSourceFile(rel);
-          if (safe.ok) {
-            if (orig === null) {
-              if (fs.existsSync(safe.absPath)) fs.unlinkSync(safe.absPath);
-            } else {
-              fs.writeFileSync(safe.absPath, orig, 'utf8');
-            }
-          }
-        }
-        const errMsg = buildErr instanceof Error ? buildErr.message : 'Production build failed.';
+        restoreOriginals();
+        const e = buildErr as { stdout?: string; stderr?: string; message?: string; code?: number };
+        const errMsg = redactSensitiveLogOutput(`${e.stdout || ''}\n${e.stderr || ''}\n${e.message || 'Production build failed.'}`.trim());
+        const failingFiles = Array.from(
+          new Set([...errMsg.matchAll(/((?:src|server)\/[A-Za-z0-9_./-]+\.tsx?)/g)].map((m) => m[1]))
+        );
+        const failedJob: PersistentBuildJob = {
+          ...initialJob,
+          status: 'failed',
+          exitCode: typeof e.code === 'number' ? e.code : 1,
+          finishedAt: new Date().toISOString(),
+          durationMs: Date.now() - startedMs,
+          errorCount: Math.max(1, failingFiles.length),
+          failingFiles,
+          logs: `${initialJob.logs}\n[BUILD FAILED]\n${errMsg.slice(-3000)}`,
+        };
+        saveBuildJobRecord(failedJob);
         appendAuditLog({
           action: 'build_failed',
           actor: params.adminEmail,
@@ -1838,6 +2252,7 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
           status: 422,
           error: `Combined production build failed; active production files remain untouched. ${errMsg.slice(0, 300)}`,
           buildCount: 1,
+          buildJob: failedJob,
         };
       }
     } else {
@@ -1865,6 +2280,21 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
     const nextRevision = (prevRelease?.revision ?? activeRuntime.revision) + 1;
     const releaseId = `rel-src-v${nextRevision}-${crypto.randomBytes(2).toString('hex')}`;
     const finishedAt = new Date().toISOString();
+    const durationMs = Date.now() - startedMs;
+
+    const succeededJob: PersistentBuildJob = {
+      ...initialJob,
+      status: 'succeeded',
+      exitCode: 0,
+      finishedAt,
+      durationMs,
+      warningCount,
+      errorCount: 0,
+      artifactReference: `source-artifacts/${artifactId}.json`,
+      artifactChecksum,
+      logs: `${initialJob.logs}\n${logSnippet}\n[${finishedAt}] Build succeeded in ${durationMs}ms (exitCode=0).`,
+    };
+    saveBuildJobRecord(succeededJob);
 
     const release: UnifiedReleaseRecord = {
       releaseId,
@@ -1900,19 +2330,22 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
       mediaReferences: extractMediaReferences(activeRuntime.operations, activeRuntime.seoOverrides),
       events: [
         { step: 'backup', label: 'Created verified pre-publish source artifact backup', status: 'completed', timestamp: startedAt },
-        { step: 'build', label: `Combined production build ${jobId} succeeded (buildCount=1)`, status: 'completed', timestamp: finishedAt },
+        { step: 'build', label: `Combined production build ${jobId} succeeded (buildCount=1, duration=${durationMs}ms)`, status: 'completed', timestamp: finishedAt },
       ],
     };
 
     appendUnifiedRelease(release);
     ws.status = 'published';
     ws.patches = [];
+    ws.baseSourceRevision = release.sourceRevision;
     ws.updatedAt = finishedAt;
     ws.lastBuildJob = {
       jobId,
       status: 'succeeded',
       startedAt,
       finishedAt,
+      durationMs,
+      exitCode: 0,
       buildCount: 1,
       artifactReference: release.artifactReference,
       artifactChecksum,
@@ -1926,13 +2359,15 @@ export async function publishSourceWorkspaceWithCombinedBuild(params: {
       status: 'success',
       releaseId,
       workspaceId: ws.workspaceId,
-      summary: `Published verified source release ${releaseId} via 1 combined build (checksum=${artifactChecksum.slice(0, 12)})`,
-      metadata: { buildCount: 1, filesCount: activePatches.length },
+      summary: `Published verified source release ${releaseId} via 1 combined build (checksum=${artifactChecksum.slice(0, 12)}, duration=${durationMs}ms)`,
+      metadata: { buildCount: 1, filesCount: activePatches.length, durationMs },
     });
 
-    return { ok: true, release, buildCount: 1, artifactChecksum, workspace: ws };
+    return { ok: true, release, buildJob: succeededJob, buildCount: 1, artifactChecksum, workspace: ws };
   } finally {
     buildMutexLocked = false;
+    activeBuildJobId = null;
+    activeBuildCancelRequested = false;
   }
 }
 
