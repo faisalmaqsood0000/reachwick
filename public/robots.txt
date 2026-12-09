@@ -1,9 +1,33 @@
 User-agent: *
-Allow: /
+Allow: /$
+Allow: /solutions/agentic-websites$
+Allow: /assets/
+Allow: /src/assets/
+Allow: /site.webmanifest
+Allow: /sitemap.xml
+
+Disallow: /services
+Disallow: /solutions$
+Disallow: /solutions/ai-receptionist
+Disallow: /solutions/sales-crm-automation
+Disallow: /solutions/customer-support-automation
+Disallow: /solutions/automated-business-operations
+Disallow: /work
+Disallow: /industries
+Disallow: /about
+Disallow: /pricing
+Disallow: /engagement-models
+Disallow: /growth-plans
+Disallow: /insights
+Disallow: /faq
+Disallow: /contact
+Disallow: /book-a-call
+Disallow: /thank-you
+Disallow: /privacy
+Disallow: /privacy-policy
 Disallow: /wickhome
-Disallow: /wickhome/
 Disallow: /recovery-console
-Disallow: /lp/wrap-design-concept
+Disallow: /lp/
 Disallow: /api/
 
-Sitemap: https://reachwick.com/sitemap.xml
+Sitemap: https://reachwick.co.uk/sitemap.xml

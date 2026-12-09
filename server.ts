@@ -162,6 +162,15 @@ import type {
   StudioDevelopmentMode,
   StudioRole,
 } from './src/types/runtimeEditing.ts';
+import {
+  APP_ICON_PATH,
+  INDEX_ROBOTS_CONTENT,
+  NOINDEX_ROBOTS_CONTENT,
+  SITE_BASE_URL,
+  buildJsonLdForRoute,
+  getIndexableSeoProfile,
+  normalizeSeoRoutePath,
+} from './src/data/seoConfig.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
@@ -5404,24 +5413,208 @@ async function startServer(): Promise<void> {
   const isWrapConceptLpPath = (reqPath: string) =>
     reqPath.replace(/\/+$/, '') === '/lp/wrap-design-concept';
 
-  const applyWrapConceptLpHead = (html: string): string => {
-    let out = html.replace(
-      /<title>[\s\S]*?<\/title>/i,
-      '<title>Free Wrap Concept Design — 48hr Turnaround | ReachWick</title>'
-    );
-    if (/<meta\s+name=["']robots["'][^>]*>/i.test(out)) {
-      out = out.replace(
+  const escapeAttr = (val: string) =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const upsertHeadTag = (html: string, regex: RegExp, replacement: string): string => {
+    if (regex.test(html)) {
+      return html.replace(regex, replacement);
+    }
+    return html.replace(/<\/head>/i, `    ${replacement}\n  </head>`);
+  };
+
+  const applyRouteSeoToHtml = (
+    rawHtml: string,
+    reqPath: string,
+    assetBaseUrl: string
+  ): { html: string; xRobotsTag: string } => {
+    const normPath = normalizeSeoRoutePath(reqPath);
+    if (isWrapConceptLpPath(normPath)) {
+      let lpHtml = rawHtml.replace(
+        /<title>[\s\S]*?<\/title>/i,
+        '<title>Free Wrap Concept Design — 48hr Turnaround | ReachWick</title>'
+      );
+      lpHtml = upsertHeadTag(
+        lpHtml,
         /<meta\s+name=["']robots["'][^>]*>/i,
         '<meta name="robots" content="noindex, follow" />'
       );
-    } else {
+      lpHtml = upsertHeadTag(
+        lpHtml,
+        /<meta\s+name=["']googlebot["'][^>]*>/i,
+        '<meta name="googlebot" content="noindex, follow" />'
+      );
+      return { html: lpHtml, xRobotsTag: 'noindex, follow' };
+    }
+
+    const profile = getIndexableSeoProfile(normPath);
+    if (!profile) {
+      let blockedHtml = rawHtml
+        .replace(/<link\s+rel=["']canonical["'][^>]*>\s*/gi, '')
+        .replace(/<link\s+rel=["']alternate["'][^>]*hreflang=[^>]*>\s*/gi, '')
+        .replace(/<script\s+id=["']rw-page-schema["'][\s\S]*?<\/script>\s*/gi, '');
+      blockedHtml = upsertHeadTag(
+        blockedHtml,
+        /<meta\s+name=["']robots["'][^>]*>/i,
+        `<meta name="robots" content="${NOINDEX_ROBOTS_CONTENT}" />`
+      );
+      blockedHtml = upsertHeadTag(
+        blockedHtml,
+        /<meta\s+name=["']googlebot["'][^>]*>/i,
+        `<meta name="googlebot" content="${NOINDEX_ROBOTS_CONTENT}" />`
+      );
+      return { html: blockedHtml, xRobotsTag: NOINDEX_ROBOTS_CONTENT };
+    }
+
+    const ogImageUrl = `${assetBaseUrl}${profile.ogImagePath}`;
+    const logoUrl = `${assetBaseUrl}${APP_ICON_PATH}`;
+    const canonicalOgUrl = `${SITE_BASE_URL}${profile.path === '/' ? '/' : profile.path}`;
+    const jsonLd = buildJsonLdForRoute(normPath, assetBaseUrl);
+
+    let out = rawHtml.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeAttr(profile.title)}</title>`);
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']description["'][^>]*>/i,
+      `<meta name="description" content="${escapeAttr(profile.description)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']keywords["'][^>]*>/i,
+      `<meta name="keywords" content="${escapeAttr(profile.keywords)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']robots["'][^>]*>/i,
+      `<meta name="robots" content="${INDEX_ROBOTS_CONTENT}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']googlebot["'][^>]*>/i,
+      `<meta name="googlebot" content="${INDEX_ROBOTS_CONTENT}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<link\s+rel=["']canonical["'][^>]*>/i,
+      `<link rel="canonical" href="${escapeAttr(profile.canonicalUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<link\s+rel=["']alternate["'][^>]*hreflang=["']en-gb["'][^>]*>/i,
+      `<link rel="alternate" hreflang="en-gb" href="${escapeAttr(profile.canonicalUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<link\s+rel=["']alternate["'][^>]*hreflang=["']x-default["'][^>]*>/i,
+      `<link rel="alternate" hreflang="x-default" href="${escapeAttr(profile.canonicalUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+property=["']og:url["'][^>]*>/i,
+      `<meta property="og:url" content="${escapeAttr(canonicalOgUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+property=["']og:title["'][^>]*>/i,
+      `<meta property="og:title" content="${escapeAttr(profile.ogTitle)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+property=["']og:description["'][^>]*>/i,
+      `<meta property="og:description" content="${escapeAttr(profile.ogDescription)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+property=["']og:image["'][^>]*>/i,
+      `<meta property="og:image" content="${escapeAttr(ogImageUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+property=["']og:image:secure_url["'][^>]*>/i,
+      `<meta property="og:image:secure_url" content="${escapeAttr(ogImageUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+property=["']og:image:alt["'][^>]*>/i,
+      `<meta property="og:image:alt" content="${escapeAttr(profile.ogImageAlt)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+property=["']og:logo["'][^>]*>/i,
+      `<meta property="og:logo" content="${escapeAttr(logoUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']twitter:title["'][^>]*>/i,
+      `<meta name="twitter:title" content="${escapeAttr(profile.twitterTitle)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']twitter:description["'][^>]*>/i,
+      `<meta name="twitter:description" content="${escapeAttr(profile.twitterDescription)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']twitter:image["'][^>]*>/i,
+      `<meta name="twitter:image" content="${escapeAttr(ogImageUrl)}" />`
+    );
+    out = upsertHeadTag(
+      out,
+      /<meta\s+name=["']twitter:image:alt["'][^>]*>/i,
+      `<meta name="twitter:image:alt" content="${escapeAttr(profile.ogImageAlt)}" />`
+    );
+    if (jsonLd) {
+      out = out.replace(/<script\s+id=["']rw-page-schema["'][\s\S]*?<\/script>\s*/gi, '');
       out = out.replace(
         /<\/head>/i,
-        '    <meta name="robots" content="noindex, follow" />\n  </head>'
+        `    <script id="rw-page-schema" type="application/ld+json">${jsonLd}</script>\n  </head>`
       );
     }
-    return out;
+    return { html: out, xRobotsTag: INDEX_ROBOTS_CONTENT };
   };
+
+  const isHtmlSpaNavigationRequest = (req: Request): boolean => {
+    if (req.method !== 'GET') return false;
+    const reqPath = req.path || '/';
+    if (
+      reqPath.startsWith('/api/') ||
+      reqPath.startsWith('/assets/') ||
+      reqPath.startsWith('/src/') ||
+      reqPath.startsWith('/uploads/') ||
+      reqPath.startsWith('/@') ||
+      reqPath.startsWith('/node_modules/')
+    ) {
+      return false;
+    }
+    const baseName = path.posix.basename(reqPath);
+    if (baseName.includes('.')) return false;
+    const accept = String(req.headers.accept || '');
+    return !accept || accept.includes('text/html') || accept.includes('*/*');
+  };
+
+  // Serve sitemap.xml & robots.txt with explicit cache & XML headers
+  app.get('/sitemap.xml', (_req: Request, res: Response, next: NextFunction) => {
+    const file = path.resolve(ROOT_DIR, 'public', 'sitemap.xml');
+    if (!fs.existsSync(file)) {
+      next();
+      return;
+    }
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.sendFile(file);
+  });
+
+  app.get('/robots.txt', (_req: Request, res: Response, next: NextFunction) => {
+    const file = path.resolve(ROOT_DIR, 'public', 'robots.txt');
+    if (!fs.existsSync(file)) {
+      next();
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.sendFile(file);
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -5429,12 +5622,18 @@ async function startServer(): Promise<void> {
       server: { middlewareMode: true },
       appType: 'spa',
     });
-    app.get(['/lp/wrap-design-concept', '/lp/wrap-design-concept/'], async (req: Request, res: Response, next: NextFunction) => {
+    app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+      if (!isHtmlSpaNavigationRequest(req)) {
+        next();
+        return;
+      }
       try {
         const rawHtml = fs.readFileSync(path.resolve(ROOT_DIR, 'index.html'), 'utf-8');
-        const transformed = await vite.transformIndexHtml(req.originalUrl, applyWrapConceptLpHead(rawHtml));
-        res.setHeader('X-Robots-Tag', 'noindex, follow');
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+        const assetBaseUrl = getPublicAppUrl();
+        const { html, xRobotsTag } = applyRouteSeoToHtml(rawHtml, req.path, assetBaseUrl);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, html);
+        res.setHeader('X-Robots-Tag', xRobotsTag);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
       } catch (err) {
         next(err);
       }
@@ -5443,15 +5642,17 @@ async function startServer(): Promise<void> {
   } else {
     const distDir = path.resolve(ROOT_DIR, 'dist');
     const distIndexPath = path.join(distDir, 'index.html');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { index: false }));
     app.get('*', (req: Request, res: Response) => {
-      if (isWrapConceptLpPath(req.path) && fs.existsSync(distIndexPath)) {
+      if (fs.existsSync(distIndexPath)) {
         const rawHtml = fs.readFileSync(distIndexPath, 'utf-8');
-        res.setHeader('X-Robots-Tag', 'noindex, follow');
-        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(applyWrapConceptLpHead(rawHtml));
+        const assetBaseUrl = getPublicAppUrl();
+        const { html, xRobotsTag } = applyRouteSeoToHtml(rawHtml, req.path, assetBaseUrl);
+        res.setHeader('X-Robots-Tag', xRobotsTag);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
         return;
       }
-      res.sendFile(distIndexPath);
+      res.status(404).send('Not found');
     });
   }
 

@@ -30,6 +30,7 @@ import {
   getPublishedRuntimePages,
   subscribePublishedRuntimePages,
 } from './components/PublishedRuntimeRenderer';
+import { RouteSeoHead } from './components/RouteSeoHead';
 import type { RuntimeCreatedPageConfig } from './types/runtimeEditing';
 
 const AdminLayout = React.lazy(() =>
@@ -186,6 +187,7 @@ function FullSiteRoutes() {
 
   return (
     <SmoothScrollProvider enabled={true} routeKey={cleanPath}>
+      <RouteSeoHead routePath={cleanPath} />
       <PublishedRuntimeRenderer routePath={cleanPath} />
       <div className="min-h-screen flex flex-col bg-[#F6F6F4] dark:bg-[#07090E] text-[#101114] dark:text-white transition-colors duration-300">
         <AnimatePresence>

@@ -12,6 +12,7 @@ export const AGENCY_CONTACT = {
 };
 
 export const BRAND_ASSETS = {
+  appIcon: '/assets/aistudio/Bold_Red_RW_Monogram_on_Black__1__24cd2c01.png',
   logoTransparent: '/assets/reachwick-logo-transparent.png',
   logoLightBg: '/assets/reachwick-logo-transparent.png',
   logoDarkBg: '/assets/reachwick-logo-transparent.png',

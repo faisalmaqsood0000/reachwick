@@ -45,26 +45,6 @@ import { MediaImage } from '../components/MediaImage';
 import { HeroServiceShowcase } from '../components/HeroServiceShowcase';
 import { SmoothAccordionPanel } from '../components/SmoothAccordionPanel';
 
-const HOME_TITLE = 'ReachWick | Creative, Web & AI Solutions for UK Businesses';
-const HOME_DESCRIPTION =
-  'ReachWick brings website development, AI automation, vehicle wrap design and white-label creative services together for businesses and agencies.';
-
-const ORGANIZATION_SCHEMA = {
-  '@context': 'https://schema.org',
-  '@type': 'Organization',
-  name: 'ReachWick',
-  url: 'https://reachwick.co.uk',
-  logo: 'https://reachwick.co.uk/assets/reachwick-logo-transparent.png',
-  description: HOME_DESCRIPTION,
-  email: AGENCY_CONTACT.email,
-  telephone: AGENCY_CONTACT.phoneHref,
-  address: {
-    '@type': 'PostalAddress',
-    addressLocality: 'Dagenham, London',
-    addressCountry: 'GB',
-  },
-};
-
 function HtmlComment({ text }: { text: string }) {
   const anchorRef = useRef<HTMLSpanElement | null>(null);
 
@@ -490,41 +470,6 @@ export function HomePage() {
   const [openFaqs, setOpenFaqs] = useState<Record<number, boolean>>({ 0: true });
   const stageTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  useEffect(() => {
-    const previousTitle = document.title;
-    document.title = HOME_TITLE;
-
-    const metaDesc = document.querySelector('meta[name="description"]');
-    const previousDesc = metaDesc?.getAttribute('content') ?? null;
-    if (metaDesc) {
-      metaDesc.setAttribute('content', HOME_DESCRIPTION);
-    }
-
-    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-    const createdCanonical = !canonical;
-    const previousCanonicalHref = canonical?.getAttribute('href') ?? null;
-    if (!canonical) {
-      canonical = document.createElement('link');
-      canonical.rel = 'canonical';
-      document.head.appendChild(canonical);
-    }
-    canonical.href = 'https://reachwick.co.uk/';
-
-    return () => {
-      document.title = previousTitle;
-      if (metaDesc && previousDesc !== null) {
-        metaDesc.setAttribute('content', previousDesc);
-      }
-      if (canonical) {
-        if (createdCanonical) {
-          canonical.remove();
-        } else if (previousCanonicalHref !== null) {
-          canonical.setAttribute('href', previousCanonicalHref);
-        }
-      }
-    };
-  }, []);
-
   const scrollToCoreExpertise = () => {
     const target = document.getElementById('core-expertise');
     if (!target) return;
@@ -586,11 +531,6 @@ export function HomePage() {
 
   return (
     <div className="w-full overflow-x-hidden">
-      {/* Organization Structured Data (JSON-LD) */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(ORGANIZATION_SCHEMA) }}
-      />
 
       {/* 1. HERO */}
       <section

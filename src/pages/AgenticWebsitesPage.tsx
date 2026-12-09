@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
@@ -36,16 +36,10 @@ import {
   Wrench,
 } from 'lucide-react';
 import { Link } from '../hooks/useRouter';
-import { AGENCY_CONTACT } from '../data/agencyData';
 import { AgenticHeroControlCentre } from '../components/AgenticHeroControlCentre';
 import { AgenticWorkflowExplorer } from '../components/AgenticWorkflowExplorer';
 import { AgenticLiveSimulation } from '../components/AgenticLiveSimulation';
 import { SmoothAccordionPanel } from '../components/SmoothAccordionPanel';
-
-const PAGE_TITLE = 'Agentic Websites | Intelligent Business Websites UK | ReachWick';
-const PAGE_DESCRIPTION =
-  'Discover Agentic Websites by ReachWick. Connect your website with AI customer assistance, lead management, booking and intelligent business automation.';
-const CANONICAL_URL = 'https://reachwick.co.uk/solutions/agentic-websites';
 
 const COMPARISON_ROWS = [
   {
@@ -491,79 +485,11 @@ const AGENTIC_FAQS = [
   },
 ];
 
-const SERVICE_SCHEMA = {
-  '@context': 'https://schema.org',
-  '@type': 'Service',
-  name: 'Agentic Websites',
-  serviceType: 'Intelligent Business Websites & AI Workflow Automation',
-  provider: {
-    '@type': 'Organization',
-    name: 'ReachWick',
-    url: 'https://reachwick.co.uk',
-    email: AGENCY_CONTACT.email,
-    telephone: AGENCY_CONTACT.phoneHref,
-  },
-  areaServed: {
-    '@type': 'Country',
-    name: 'United Kingdom',
-  },
-  url: CANONICAL_URL,
-  description: PAGE_DESCRIPTION,
-};
-
-const FAQ_SCHEMA = {
-  '@context': 'https://schema.org',
-  '@type': 'FAQPage',
-  mainEntity: AGENTIC_FAQS.map((item) => ({
-    '@type': 'Question',
-    name: item.q,
-    acceptedAnswer: {
-      '@type': 'Answer',
-      text: item.a,
-    },
-  })),
-};
-
 export function AgenticWebsitesPage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
     INTEGRATION_CATEGORIES[0].id
   );
   const [openFaqs, setOpenFaqs] = useState<Record<number, boolean>>({ 0: true });
-
-  useEffect(() => {
-    const previousTitle = document.title;
-    document.title = PAGE_TITLE;
-
-    const metaDesc = document.querySelector('meta[name="description"]');
-    const previousDesc = metaDesc?.getAttribute('content') ?? null;
-    if (metaDesc) {
-      metaDesc.setAttribute('content', PAGE_DESCRIPTION);
-    }
-
-    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-    const createdCanonical = !canonical;
-    const previousCanonicalHref = canonical?.getAttribute('href') ?? null;
-    if (!canonical) {
-      canonical = document.createElement('link');
-      canonical.rel = 'canonical';
-      document.head.appendChild(canonical);
-    }
-    canonical.href = CANONICAL_URL;
-
-    return () => {
-      document.title = previousTitle;
-      if (metaDesc && previousDesc !== null) {
-        metaDesc.setAttribute('content', previousDesc);
-      }
-      if (canonical) {
-        if (createdCanonical) {
-          canonical.remove();
-        } else if (previousCanonicalHref !== null) {
-          canonical.setAttribute('href', previousCanonicalHref);
-        }
-      }
-    };
-  }, []);
 
   const scrollToSection = (sectionId: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
     const target = document.getElementById(sectionId);
@@ -609,15 +535,6 @@ export function AgenticWebsitesPage() {
 
   return (
     <div className="w-full overflow-x-hidden">
-      {/* Structured Data (JSON-LD) */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(SERVICE_SCHEMA) }}
-      />
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_SCHEMA) }}
-      />
 
       {/* 01 & 02. BREADCRUMB + PRODUCT HERO */}
       <section
