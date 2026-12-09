@@ -3651,6 +3651,7 @@ var WEBSITE_AWARENESS_SUMMARY = {
     "/contact",
     "/book-a-call",
     "/thank-you",
+    "/privacy",
     "/privacy-policy"
   ],
   protectedAdminRoutes: ["/wickhome"],
@@ -6707,6 +6708,7 @@ function inspectWebsiteRoutes() {
     { path: "/contact", component: "ContactPage", sourceFile: "src/pages/ContactPage.tsx", visibility: "public" },
     { path: "/book-a-call", component: "BookCallPage", sourceFile: "src/pages/BookCallPage.tsx", visibility: "public" },
     { path: "/thank-you", component: "ThankYouPage", sourceFile: "src/pages/ThankYouPage.tsx", visibility: "public" },
+    { path: "/privacy", component: "PrivacyPolicyPage", sourceFile: "src/pages/PrivacyPolicyPage.tsx", visibility: "public" },
     { path: "/privacy-policy", component: "PrivacyPolicyPage", sourceFile: "src/pages/PrivacyPolicyPage.tsx", visibility: "public" },
     { path: "/lp/wrap-design-concept", component: "WrapConceptLandingPage", sourceFile: "src/pages/WrapConceptLandingPage.tsx", visibility: "unlisted" },
     { path: "/wickhome", component: "AdminLayout (Protected)", sourceFile: "src/pages/admin/AdminLayout.tsx", visibility: "admin" },
@@ -6748,7 +6750,7 @@ var ROUTE_TO_PAGE_FILE = [
   { match: (p) => p === "/contact", filePath: "src/pages/ContactPage.tsx", component: "ContactPage" },
   { match: (p) => p === "/book-a-call", filePath: "src/pages/BookCallPage.tsx", component: "BookCallPage" },
   { match: (p) => p === "/thank-you", filePath: "src/pages/ThankYouPage.tsx", component: "ThankYouPage" },
-  { match: (p) => p === "/privacy-policy", filePath: "src/pages/PrivacyPolicyPage.tsx", component: "PrivacyPolicyPage" },
+  { match: (p) => p === "/privacy" || p === "/privacy-policy", filePath: "src/pages/PrivacyPolicyPage.tsx", component: "PrivacyPolicyPage" },
   { match: (p) => p === "/lp/wrap-design-concept", filePath: "src/pages/WrapConceptLandingPage.tsx", component: "WrapConceptLandingPage" }
 ];
 function resolveVisualElementToSource(params) {
@@ -9527,7 +9529,9 @@ var ALLOWED_PUBLIC_ROUTES = /* @__PURE__ */ new Set([
   "/insights",
   "/faq",
   "/contact",
-  "/book-a-call"
+  "/book-a-call",
+  "/privacy",
+  "/privacy-policy"
 ]);
 var rateLimitBuckets = /* @__PURE__ */ new Map();
 function rateLimit(maxPerMinute) {

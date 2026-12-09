@@ -22,7 +22,7 @@ import {
   Sparkles,
   Video,
 } from 'lucide-react';
-import { Link } from '../hooks/useRouter';
+import { Link, useRouter } from '../hooks/useRouter';
 import { usePublicContent } from '../context/PublicContentContext';
 import { AGENCY_CONTACT, BRAND_ASSETS, REACHWICK_SERVICES } from '../data/agencyData';
 import {
@@ -89,6 +89,7 @@ function buildUpcomingDates(daysCount: number): Array<{
 }
 
 export function BookCallPage() {
+  const { search } = useRouter();
   const { siteSettings } = usePublicContent();
   const upcomingDates = useMemo(() => buildUpcomingDates(16), []);
   const firstOpenDate = useMemo(
@@ -109,6 +110,7 @@ export function BookCallPage() {
   });
 
   const [selectedService, setSelectedService] = useState(REACHWICK_SERVICES[0].title);
+  const [agenticContextNote, setAgenticContextNote] = useState('');
   const [selectedDate, setSelectedDate] = useState(firstOpenDate);
   const [slots, setSlots] = useState<SlotOption[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(true);
@@ -136,6 +138,53 @@ export function BookCallPage() {
   const [quoteSubmitting, setQuoteSubmitting] = useState(false);
   const [quoteSubmitted, setQuoteSubmitted] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+
+  // Preselect focus area & preserve product configuration when arriving via ?topic=agentic-websites
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const topic = params.get('topic')?.toLowerCase().trim() || '';
+    const svc = params.get('service')?.toLowerCase().trim() || '';
+    const plan = params.get('plan')?.toLowerCase().trim() || '';
+    const startingPoint = params.get('startingPoint')?.toLowerCase().trim() || '';
+
+    if (
+      topic === 'agentic-websites' ||
+      svc === 'agentic websites' ||
+      svc === 'agentic-websites'
+    ) {
+      setSelectedService('Agentic Websites');
+      setQuoteService('Agentic Websites');
+      const parts: string[] = [];
+      if (plan) parts.push(`Preferred configuration: ${plan}`);
+      if (startingPoint) parts.push(`Starting point: ${startingPoint.replace(/-/g, ' ')}`);
+      if (parts.length > 0) {
+        const note = `Agentic Websites enquiry (${parts.join(' · ')})`;
+        setAgenticContextNote(note);
+        setBookingNotes((prev) => prev || note);
+      } else {
+        setAgenticContextNote('');
+      }
+    } else if (svc) {
+      const matched = REACHWICK_SERVICES.find(
+        (s) => s.title.toLowerCase() === svc || s.slug.toLowerCase() === svc
+      );
+      if (matched) {
+        setSelectedService(matched.title);
+        setQuoteService(matched.title);
+      }
+    }
+  }, [search]);
+
+  const contactHref = useMemo(() => {
+    if (selectedService !== 'Agentic Websites') return '/contact';
+    const params = new URLSearchParams(search);
+    const qs = new URLSearchParams({ service: 'Agentic Websites' });
+    const plan = params.get('plan');
+    const startingPoint = params.get('startingPoint');
+    if (plan) qs.set('plan', plan);
+    if (startingPoint) qs.set('startingPoint', startingPoint);
+    return `/contact?${qs.toString()}`;
+  }, [selectedService, search]);
 
   const detectedTimezone = useMemo(() => {
     try {
@@ -424,11 +473,11 @@ export function BookCallPage() {
                   Get Written Quote Instead
                 </button>
                 <Link
-                  to="/contact"
+                  to={contactHref}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:border-[#FF1935] hover:text-[#FF5A6E] transition-colors"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  Contact Form
+                  {selectedService === 'Agentic Websites' ? 'Product Enquiry Form' : 'Contact Form'}
                 </Link>
               </div>
             </div>
@@ -713,12 +762,39 @@ export function BookCallPage() {
                 ) : step === 1 ? (
                   /* Step 1: Service Topic, Custom Date Selector, Live Time Slots */
                   <div className="space-y-8">
-                    {/* 1A: Service Topic Picker */}
+                    {/* 1A: Service / Product Focus Picker */}
                     <div className="space-y-3">
-                      <label className="block text-xs font-bold uppercase tracking-[0.14em] text-[#FF1935]">
-                        1. Choose Your Focus Area
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="block text-xs font-bold uppercase tracking-[0.14em] text-[#FF1935]">
+                          1. Choose Your Focus Area
+                        </label>
+                        {agenticContextNote && selectedService === 'Agentic Websites' && (
+                          <span className="font-mono text-[10px] px-2.5 py-1 rounded-md bg-[#FF1935]/10 text-[#FF1935] font-semibold">
+                            {agenticContextNote}
+                          </span>
+                        )}
+                      </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedService('Agentic Websites')}
+                          className={`text-left px-4 py-3 rounded-2xl border text-xs font-bold transition-all cursor-pointer ${
+                            selectedService === 'Agentic Websites'
+                              ? 'bg-[#FF1935] text-white border-[#FF1935] shadow-md'
+                              : 'bg-[#F8F9FB] dark:bg-white/[0.03] border-[#E3E6EC] dark:border-white/10 text-[#0E1015] dark:text-white/85 hover:border-[#FF1935]/35'
+                          }`}
+                        >
+                          <span className="block truncate">Agentic Websites</span>
+                          <span
+                            className={`text-[10px] font-semibold mt-0.5 block ${
+                              selectedService === 'Agentic Websites'
+                                ? 'text-white/85'
+                                : 'text-[#586070] dark:text-white/55'
+                            }`}
+                          >
+                            Managed Product
+                          </span>
+                        </button>
                         {REACHWICK_SERVICES.map((svc) => {
                           const active = selectedService === svc.title;
                           return (
@@ -733,15 +809,6 @@ export function BookCallPage() {
                               }`}
                             >
                               <span className="block truncate">{svc.title}</span>
-                              {svc.slug === 'vehicle-wrap-fleet-design' && (
-                                <span
-                                  className={`text-[10px] font-semibold mt-0.5 block ${
-                                    active ? 'text-white/85' : 'text-[#FF1935]'
-                                  }`}
-                                >
-                                  Featured Lead Service
-                                </span>
-                              )}
                             </button>
                           );
                         })}
@@ -1134,6 +1201,10 @@ export function BookCallPage() {
                         value={quoteService}
                         onChange={setQuoteService}
                         options={[
+                          {
+                            value: 'Agentic Websites',
+                            label: 'Agentic Websites (Managed Product)',
+                          },
                           ...REACHWICK_SERVICES.map((svc) => ({
                             value: svc.title,
                             label: svc.title,

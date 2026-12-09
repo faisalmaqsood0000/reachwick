@@ -96,6 +96,11 @@ export interface ServiceDefinition {
 
 export const LEGACY_SERVICE_SLUG_MAP: Record<string, string> = {
   'vehicle-wrap-design': 'vehicle-wrap-fleet-design',
+  'white-label-vehicle-wrap-design': 'vehicle-wrap-fleet-design',
+  'website-creation': 'small-business-websites',
+  'white-label-website-creation': 'small-business-websites',
+  'graphics-brand-design': 'branding-creative-design',
+  'digital-marketing-advertising': 'business-growth-marketing',
   'web-software': 'software-mobile-apps',
   'design-branding': 'branding-creative-design',
   'marketing-advertising': 'business-growth-marketing',
@@ -118,7 +123,7 @@ export const REACHWICK_SERVICES: ServiceDefinition[] = [
       'Cluttered van graphics, misaligned seams, and poorly prepared artwork cause costly reprint delays and make commercial fleets forgettable on the road.',
     heroImage: BRAND_ASSETS.wrapAfter,
     categoryMatch: 'Vehicle Wrap & Fleet',
-    accentLabel: 'Featured Lead Service',
+    accentLabel: 'Specialist Creative Service',
     startingEstimate: 'From £450 / vehicle',
     turnaround: 'Initial concept proofs in 48 hours',
     primaryCta: 'Get a Vehicle Wrap Quote',
@@ -201,7 +206,7 @@ export const REACHWICK_SERVICES: ServiceDefinition[] = [
       'Growing teams lose hours every week copying enquiries between emails, phones, spreadsheets, and CRMs — or missing leads entirely when staff are on site or busy with customers.',
     heroImage: BRAND_ASSETS.webPlatform,
     categoryMatch: 'AI & Automation',
-    accentLabel: 'Flagship Technology Service',
+    accentLabel: 'AI & Automation Service',
     startingEstimate: 'Tailored quotation',
     turnaround: 'Discovery-led rollout',
     primaryCta: 'Book an AI Consultation',
@@ -1032,7 +1037,11 @@ export const GROWTH_PLAN_TIERS = [
 export const REACHWICK_FAQS = [
   {
     q: 'What does ReachWick do?',
-    a: 'ReachWick is an independent AI, technology, creative, and business growth partner. We deliver Agentic AI & Business Automation, Software & Mobile App Development, Small Business Websites, Business Growth & Digital Marketing, E-commerce Solutions, Branding & Creative Design, and specialist Vehicle Wrap & Fleet Design.',
+    a: 'ReachWick brings specialist creative and technology services together with our managed technology product, Agentic Websites. Our core services cover Website Creation, White-Label Website Creation, Vehicle Wrap & Fleet Design, White-Label Vehicle Wrap Design, Graphics & Brand Design, Digital Marketing & Advertising, E-commerce & Connected Commerce, and bespoke AI & Business Automation.',
+  },
+  {
+    q: 'What is Agentic Websites by ReachWick?',
+    a: 'Agentic Websites is ReachWick’s managed technology product that combines professional business website development with AI-assisted customer interactions, enquiry handling, appointment booking, CRM connections and configurable business automation — all scoped around your business requirements.',
   },
   {
     q: 'Do I need to understand AI or software terminology before getting in touch?',
@@ -1040,19 +1049,19 @@ export const REACHWICK_FAQS = [
   },
   {
     q: 'How are AI governance, privacy, and human approvals handled?',
-    a: 'Every AI automation we build is designed around clear permissions, data minimisation, activity logs, testing, and human approval gates for sensitive actions. We do not deploy unrestricted autonomous agents without operational safeguards.',
+    a: 'Every AI automation and Agentic Website workflow we configure is designed around clear permissions, data minimisation, activity logs, testing, and human approval stages for sensitive actions. Compliance and oversight are addressed through actual system architecture and implementation.',
   },
   {
     q: 'Do you print and install vehicle wraps as well as designing them?',
     a: 'ReachWick focuses on specialist commercial vehicle wrap design, 3D visualisations, white-label design for wrap shops, and production-ready print artwork. Physical vinyl printing and installation are handled by your preferred wrap installer.',
   },
   {
-    q: 'How does pricing work for projects and ongoing Growth Plans?',
-    a: 'Because scope varies widely across AI automation, software, websites, branding, and growth programmes, we provide clear tailored quotations following a short discovery conversation. Any recurring third-party software, hosting, or AI API usage costs are outlined separately.',
+    q: 'How does pricing work for services, Growth Plans, and Agentic Websites?',
+    a: 'Creative and technology services are quoted around your agreed scope following discovery. Agentic Websites follows a managed product model combining an initial setup investment with applicable recurring subscription and operating costs (such as hosting, AI usage, voice or messaging services, third-party subscriptions and agreed support), all confirmed in writing before work begins.',
   },
   {
     q: 'Do we retain ownership of our website, software code, and brand files?',
-    a: 'Yes. Upon completion, you retain full ownership of your custom codebase, domain, brand source files, and advertising accounts with no proprietary lock-in.',
+    a: 'For bespoke creative and software projects, you retain full ownership of your custom deliverables, domain, and brand files upon completion. For Agentic Websites, website ownership, intellectual property, customer data access, export rights and subscription continuity terms are defined clearly in your agreed commercial terms before onboarding.',
   },
 ];
 

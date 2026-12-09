@@ -12,7 +12,9 @@ import { WorkPage } from './pages/WorkPage';
 import { CaseStudyDetailPage } from './pages/CaseStudyDetailPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
+import { VehicleWrapFleetPage } from './pages/VehicleWrapFleetPage';
 import { SolutionsPage } from './pages/SolutionsPage';
+import { AgenticWebsitesPage } from './pages/AgenticWebsitesPage';
 import { GrowthPlansPage } from './pages/GrowthPlansPage';
 import { IndustriesPage } from './pages/IndustriesPage';
 import { AboutPage } from './pages/AboutPage';
@@ -134,14 +136,26 @@ function FullSiteRoutes() {
     page = <CaseStudyDetailPage slug={decodeURIComponent(cleanPath.slice('/work/'.length))} />;
   } else if (cleanPath === '/services') {
     page = <ServicesPage />;
-  } else if (cleanPath === '/services/growth-plans' || cleanPath === '/growth-plans') {
+  } else if (
+    cleanPath === '/pricing' ||
+    cleanPath === '/engagement-models' ||
+    cleanPath === '/services/growth-plans' ||
+    cleanPath === '/growth-plans'
+  ) {
     page = <GrowthPlansPage />;
+  } else if (
+    cleanPath === '/services/vehicle-wrap-fleet-design' ||
+    cleanPath === '/services/vehicle-wrap-design'
+  ) {
+    page = <VehicleWrapFleetPage />;
   } else if (cleanPath.startsWith('/services/')) {
     page = (
       <ServiceDetailPage slug={decodeURIComponent(cleanPath.slice('/services/'.length))} />
     );
   } else if (cleanPath === '/solutions') {
     page = <SolutionsPage />;
+  } else if (cleanPath === '/solutions/agentic-websites') {
+    page = <AgenticWebsitesPage />;
   } else if (cleanPath.startsWith('/solutions/')) {
     page = <SolutionsPage slug={decodeURIComponent(cleanPath.slice('/solutions/'.length))} />;
   } else if (cleanPath === '/industries') {

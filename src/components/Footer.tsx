@@ -1,8 +1,9 @@
 import React from 'react';
-import { ArrowUpRight, Mail, MapPin, Phone } from 'lucide-react';
+import { Mail, MapPin, Phone } from 'lucide-react';
 import { Link } from '../hooks/useRouter';
 import { usePublicContent } from '../context/PublicContentContext';
-import { AGENCY_CONTACT, BRAND_ASSETS, REACHWICK_SERVICES } from '../data/agencyData';
+import { AGENCY_CONTACT, BRAND_ASSETS } from '../data/agencyData';
+import { NAV_COMPANY, NAV_SERVICES, NAV_SOLUTIONS } from '../data/navigationData';
 
 function isSafeExternalUrl(raw?: string): boolean {
   if (!raw) return false;
@@ -16,6 +17,9 @@ function isSafeExternalUrl(raw?: string): boolean {
 
 export function Footer() {
   const { siteSettings } = usePublicContent();
+
+  const focusRing =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1935] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101114] rounded-sm';
 
   const socialLinks: Array<{ id: string; label: string; href: string; icon: React.ReactNode }> = [
     {
@@ -106,7 +110,7 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-14 border-b border-white/10">
           {/* Brand Column */}
           <div className="md:col-span-4 space-y-5">
-            <Link to="/" aria-label="ReachWick Home" className="inline-block">
+            <Link to="/" aria-label="ReachWick Home" className={`inline-block ${focusRing}`}>
               <img
                 src={BRAND_ASSETS.logoTransparent}
                 alt="ReachWick"
@@ -117,26 +121,27 @@ export function Footer() {
             </Link>
             <p className="text-xs font-semibold text-[#FF1935]">{AGENCY_CONTACT.tagline}</p>
             <p className="text-sm text-white/70 leading-relaxed max-w-sm">
-              An independent AI, technology, creative, and business growth partner helping modern
-              businesses automate operations, build software, and grow with confidence.
+              An independent creative and technology partner bringing together intelligent digital
+              solutions, specialist design and business growth services.
             </p>
             <div className="space-y-2.5 text-sm text-white/80 pt-1">
               <p className="flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-[#FF1935] shrink-0 mt-0.5" />
+                <MapPin className="w-4 h-4 text-[#FF1935] shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{AGENCY_CONTACT.locationsFull}</span>
               </p>
               <a
                 href={`tel:${AGENCY_CONTACT.phoneHref}`}
-                className="flex items-center gap-2.5 hover:text-[#FF1935] transition-colors font-mono text-xs"
+                className={`inline-flex items-center gap-2.5 hover:text-[#FF1935] transition-colors font-mono text-xs ${focusRing}`}
               >
-                <Phone className="w-4 h-4 text-[#FF1935] shrink-0" />
+                <Phone className="w-4 h-4 text-[#FF1935] shrink-0" aria-hidden="true" />
                 {AGENCY_CONTACT.phoneDisplay}
               </a>
+              <br />
               <a
                 href={`mailto:${AGENCY_CONTACT.email}`}
-                className="flex items-center gap-2.5 hover:text-[#FF1935] transition-colors text-xs"
+                className={`inline-flex items-center gap-2.5 hover:text-[#FF1935] transition-colors text-xs ${focusRing}`}
               >
-                <Mail className="w-4 h-4 text-[#FF1935] shrink-0" />
+                <Mail className="w-4 h-4 text-[#FF1935] shrink-0" aria-hidden="true" />
                 {AGENCY_CONTACT.email}
               </a>
             </div>
@@ -151,7 +156,7 @@ export function Footer() {
                     rel="noopener noreferrer"
                     aria-label={`ReachWick on ${social.label}`}
                     title={social.label}
-                    className="w-9 h-9 rounded-full bg-white/[0.06] border border-white/10 text-white/75 hover:bg-[#FF1935] hover:border-[#FF1935] hover:text-white flex items-center justify-center transition-colors"
+                    className={`w-9 h-9 rounded-full bg-white/[0.06] border border-white/10 text-white/75 hover:bg-[#FF1935] hover:border-[#FF1935] hover:text-white flex items-center justify-center transition-colors ${focusRing}`}
                   >
                     {social.icon}
                   </a>
@@ -160,123 +165,93 @@ export function Footer() {
             )}
           </div>
 
-          {/* Services Column */}
+          {/* Services Column — mirrors Part 1 */}
           <div className="md:col-span-3 space-y-4">
-            <h3 className="text-xs font-semibold text-white/50">Services</h3>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-white/55">
+              Services
+            </h2>
             <ul className="space-y-2.5 text-sm">
-              {REACHWICK_SERVICES.map((svc) => (
-                <li key={svc.slug}>
+              {NAV_SERVICES.map((item) => (
+                <li key={item.to}>
                   <Link
-                    to={`/services/${svc.slug}`}
-                    className="text-white/75 hover:text-[#FF1935] transition-colors"
+                    to={item.to}
+                    className={`text-white/75 hover:text-[#FF1935] transition-colors ${focusRing}`}
                   >
-                    {svc.shortTitle}
+                    {item.label}
                   </Link>
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Company & Solutions Column */}
+          {/* Solutions Column — mirrors Part 1 */}
+          <div className="md:col-span-3 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-white/55">
+              Solutions
+            </h2>
+            <ul className="space-y-2.5 text-sm">
+              {NAV_SOLUTIONS.map((item) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    className={`text-white/75 hover:text-[#FF1935] transition-colors ${focusRing}`}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Company Column — mirrors Part 1 */}
           <div className="md:col-span-2 space-y-4">
-            <h3 className="text-xs font-semibold text-white/50">Explore</h3>
+            <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-white/55">
+              Company
+            </h2>
             <ul className="space-y-2.5 text-sm">
               <li>
                 <Link
-                  to="/solutions"
-                  className="text-white/75 hover:text-[#FF1935] transition-colors"
+                  to="/work"
+                  className={`text-white/75 hover:text-[#FF1935] transition-colors ${focusRing}`}
                 >
-                  AI Solutions
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/growth-plans"
-                  className="text-white/75 hover:text-[#FF1935] transition-colors"
-                >
-                  Growth Plans
-                </Link>
-              </li>
-              <li>
-                <Link to="/work" className="text-white/75 hover:text-[#FF1935] transition-colors">
                   Case Studies
                 </Link>
               </li>
               <li>
                 <Link
                   to="/industries"
-                  className="text-white/75 hover:text-[#FF1935] transition-colors"
+                  className={`text-white/75 hover:text-[#FF1935] transition-colors ${focusRing}`}
                 >
                   Industries
                 </Link>
               </li>
-              <li>
-                <Link to="/about" className="text-white/75 hover:text-[#FF1935] transition-colors">
-                  About Us
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/insights"
-                  className="text-white/75 hover:text-[#FF1935] transition-colors"
-                >
-                  Insights
-                </Link>
-              </li>
-              <li>
-                <Link to="/faq" className="text-white/75 hover:text-[#FF1935] transition-colors">
-                  FAQs
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/contact"
-                  className="text-white/75 hover:text-[#FF1935] transition-colors"
-                >
-                  Contact
-                </Link>
-              </li>
+              {NAV_COMPANY.map((item) => (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    className={`text-white/75 hover:text-[#FF1935] transition-colors ${focusRing}`}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
             </ul>
-          </div>
-
-          {/* CTA Column */}
-          <div className="md:col-span-3 space-y-4">
-            <h3 className="text-xs font-semibold text-white/50">Start a Conversation</h3>
-            <p className="text-sm text-white/70 leading-relaxed">
-              Exploring AI automation, custom software, a business website, branding, or commercial
-              vehicle wrap design?
-            </p>
-            <div className="flex flex-col gap-3 pt-1">
-              <Link
-                to="/book-a-call"
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#FF1935] text-white text-sm font-semibold hover:bg-white hover:text-[#101114] transition-colors"
-              >
-                Book a Discovery Call
-                <ArrowUpRight className="w-4 h-4" />
-              </Link>
-              <Link
-                to="/contact"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-white/15 text-xs font-semibold text-white/85 hover:border-white/40 hover:text-white transition-colors"
-              >
-                Send Us a Message
-              </Link>
-            </div>
           </div>
         </div>
 
-        {/* Quiet Footer Bottom Bar — Public Admin Login Completely Removed */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/50">
+        {/* Quiet Footer Bottom Bar */}
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/55">
           <p>
             © {new Date().getFullYear()} ReachWick · {AGENCY_CONTACT.locationsShort}
           </p>
           <div className="flex flex-wrap items-center gap-6">
-            <Link to="/privacy" className="hover:text-white transition-colors">
+            <Link to="/privacy" className={`hover:text-white transition-colors ${focusRing}`}>
               Privacy Policy
             </Link>
-            <Link to="/faq" className="hover:text-white transition-colors">
+            <Link to="/faq" className={`hover:text-white transition-colors ${focusRing}`}>
               FAQs
             </Link>
-            <Link to="/contact" className="hover:text-white transition-colors">
+            <Link to="/contact" className={`hover:text-white transition-colors ${focusRing}`}>
               Contact Desk
             </Link>
           </div>

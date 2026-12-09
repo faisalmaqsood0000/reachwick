@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Lock,
@@ -27,6 +28,7 @@ import { BeforeAfterSlider } from '../components/BeforeAfterSlider';
 import { QuoteProjectModal } from '../components/QuoteProjectModal';
 import { Reveal } from '../components/Reveal';
 import { AnimatedSubPageHero } from '../components/AnimatedSubPageHero';
+import { SmoothAccordionPanel } from '../components/SmoothAccordionPanel';
 
 interface ServiceDetailPageProps {
   slug: string;
@@ -142,6 +144,7 @@ export function ServiceDetailPage({ slug }: ServiceDetailPageProps) {
   const [quoteProject, setQuoteProject] = useState<ProjectRecord | null>(null);
   const [activeAgentStep, setActiveAgentStep] = useState(0);
   const [activeUseCase, setActiveUseCase] = useState(0);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const resolvedSlug = LEGACY_SERVICE_SLUG_MAP[slug] || slug;
   const service = REACHWICK_SERVICES.find((s) => s.slug === resolvedSlug);
@@ -733,18 +736,40 @@ export function ServiceDetailPage({ slug }: ServiceDetailPageProps) {
       <section className="bg-white dark:bg-[#0B0D14] border-t border-[#E4E5E7] dark:border-white/10 py-16">
         <div className="max-w-4xl mx-auto px-4 sm:px-8 space-y-6">
           <h2 className="text-2xl sm:text-3xl font-extrabold">Frequently Asked Questions</h2>
-          <div className="space-y-4">
-            {service.faqs.map((faq) => (
-              <div
-                key={faq.q}
-                className="bg-[#F6F6F4] dark:bg-[#11141D] border border-[#E4E5E7] dark:border-white/10 rounded-2xl p-6"
-              >
-                <h3 className="text-base font-extrabold">{faq.q}</h3>
-                <p className="text-sm text-[#5C626B] dark:text-white/70 mt-2 leading-relaxed">
-                  {faq.a}
-                </p>
-              </div>
-            ))}
+          <div className="divide-y divide-[#E4E5E7] dark:divide-white/10 rounded-2xl bg-[#F6F6F4] dark:bg-[#11141D] border border-[#E4E5E7] dark:border-white/10 overflow-hidden">
+            {service.faqs.map((faq, idx) => {
+              const isOpen = openFaq === idx;
+              return (
+                <div key={faq.q}>
+                  <h3>
+                    <button
+                      type="button"
+                      id={`service-faq-btn-${idx}`}
+                      aria-expanded={isOpen}
+                      aria-controls={`service-faq-panel-${idx}`}
+                      onClick={() => setOpenFaq(isOpen ? null : idx)}
+                      className="w-full px-6 py-5 text-left flex items-center justify-between gap-4 text-base font-extrabold text-[#101114] dark:text-white hover:text-[#FF1935] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1935]"
+                    >
+                      <span>{faq.q}</span>
+                      <ChevronDown
+                        className={`w-5 h-5 text-[#FF1935] shrink-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </h3>
+                  <SmoothAccordionPanel
+                    id={`service-faq-panel-${idx}`}
+                    labelledBy={`service-faq-btn-${idx}`}
+                    isOpen={isOpen}
+                    className="px-6 pb-5 text-sm text-[#5C626B] dark:text-white/70 leading-relaxed"
+                  >
+                    {faq.a}
+                  </SmoothAccordionPanel>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>

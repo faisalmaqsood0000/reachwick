@@ -3,60 +3,116 @@ import {
   ArrowUpRight,
   BookOpen,
   Bot,
+  Briefcase,
+  Building2,
   Car,
   ChevronDown,
-  Code2,
+  Compass,
+  Cpu,
+  FolderKanban,
   Globe,
   HelpCircle,
   Layers,
   Mail,
+  Megaphone,
   Menu,
+  MessageSquare,
   Moon,
   Palette,
-  Phone,
+  PhoneCall,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Sun,
-  TrendingUp,
   Users,
   Workflow,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { Link, useRouter } from '../hooks/useRouter';
 import { useTheme } from '../context/ThemeContext';
+import { AGENCY_CONTACT, BRAND_ASSETS } from '../data/agencyData';
 import {
-  AGENCY_CONTACT,
-  BRAND_ASSETS,
-  REACHWICK_SERVICES,
-  REACHWICK_SOLUTIONS,
-} from '../data/agencyData';
+  NAV_COMPANY,
+  NAV_SERVICES_DIRECT,
+  NAV_SERVICES_WHITE_LABEL,
+  NAV_SOLUTIONS_AUTOMATION,
+  NAV_SOLUTIONS_PRODUCT,
+  type NavIconKey,
+  type NavItem,
+} from '../data/navigationData';
+import { SmoothAccordionPanel } from './SmoothAccordionPanel';
 
-const SERVICE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  'agentic-ai-automation': Bot,
-  'software-mobile-apps': Code2,
-  'small-business-websites': Globe,
-  'business-growth-marketing': TrendingUp,
-  'ecommerce-connected-commerce': ShoppingBag,
-  'branding-creative-design': Palette,
-  'vehicle-wrap-fleet-design': Car,
+type DropdownKey = 'services' | 'solutions' | 'company';
+
+const MENU_ICONS: Record<NavIconKey, React.ComponentType<{ className?: string }>> = {
+  globe: Globe,
+  layers: Layers,
+  car: Car,
+  'shield-check': ShieldCheck,
+  palette: Palette,
+  megaphone: Megaphone,
+  'shopping-bag': ShoppingBag,
+  sparkles: Sparkles,
+  'phone-call': PhoneCall,
+  workflow: Workflow,
+  'message-square': MessageSquare,
+  cpu: Cpu,
+  users: Users,
+  briefcase: Briefcase,
+  'book-open': BookOpen,
+  'help-circle': HelpCircle,
+  mail: Mail,
 };
 
 export function Navbar() {
   const { pathname } = useRouter();
   const { theme, toggleTheme } = useTheme();
-  const [openMenu, setOpenMenu] = useState<'services' | 'solutions' | 'company' | null>(null);
+  const [openMenu, setOpenMenu] = useState<DropdownKey | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [mobileSection, setMobileSection] = useState<'services' | 'solutions' | 'company' | null>(
-    'services'
-  );
+  const [mobileSection, setMobileSection] = useState<DropdownKey | null>('services');
   const [scrolled, setScrolled] = useState(false);
   const navRef = useRef<HTMLElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const triggerRefs = useRef<Record<DropdownKey, HTMLButtonElement | null>>({
+    services: null,
+    solutions: null,
+    company: null,
+  });
+
+  const cancelScheduledClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    cancelScheduledClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      setOpenMenu(null);
+      closeTimerRef.current = null;
+    }, 170);
+  };
+
+  const handleOpenHover = (key: DropdownKey) => {
+    cancelScheduledClose();
+    setOpenMenu(key);
+  };
+
+  const handleToggleClick = (key: DropdownKey) => {
+    cancelScheduledClose();
+    setOpenMenu((current) => (current === key ? null : key));
+  };
 
   useEffect(() => {
+    cancelScheduledClose();
     setOpenMenu(null);
     setMobileOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    return () => cancelScheduledClose();
+  }, []);
 
   useEffect(() => {
     const onScroll = () => {
@@ -70,12 +126,18 @@ export function Navbar() {
   useEffect(() => {
     const onOutsideClick = (e: MouseEvent) => {
       if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        cancelScheduledClose();
         setOpenMenu(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpenMenu(null);
+        cancelScheduledClose();
+        if (openMenu) {
+          const trigger = triggerRefs.current[openMenu];
+          setOpenMenu(null);
+          trigger?.focus();
+        }
         setMobileOpen(false);
       }
     };
@@ -85,80 +147,114 @@ export function Navbar() {
       document.removeEventListener('mousedown', onOutsideClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [openMenu]);
 
   const isDarkSurface = scrolled || theme === 'dark';
 
-  const techServices = REACHWICK_SERVICES.filter((s) => s.group === 'Technology');
-  const creativeServices = REACHWICK_SERVICES.filter((s) => s.group === 'Creative');
-  const growthServices = REACHWICK_SERVICES.filter((s) => s.group === 'Growth');
+  const focusRing =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1935] focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#0D1018]';
+
+  const darkFocusRing =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1935] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101114]';
+
+  const activeRing = scrolled ? darkFocusRing : focusRing;
+
+  const isCompanyActive = [
+    '/about',
+    '/pricing',
+    '/growth-plans',
+    '/insights',
+    '/faq',
+    '/contact',
+  ].some((p) => pathname.startsWith(p));
+
+  const renderDesktopItem = (item: NavItem) => {
+    const Icon = MENU_ICONS[item.icon];
+    const isActiveRoute = pathname === item.to;
+    return (
+      <li key={item.to}>
+        <Link
+          to={item.to}
+          onClick={() => setOpenMenu(null)}
+          className={`group flex items-start gap-3 p-3 rounded-xl border transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
+            isActiveRoute
+              ? 'bg-[#FFF5F6] dark:bg-[#FF1935]/10 border-[#FF1935]/30'
+              : 'border-transparent hover:border-[#EAECEF] dark:hover:border-white/10 hover:bg-[#F6F6F4] dark:hover:bg-white/[0.04]'
+          }`}
+        >
+          <span
+            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors duration-150 motion-reduce:transition-none ${
+              isActiveRoute
+                ? 'bg-[#FF1935] text-white'
+                : 'bg-[#F4F5F7] dark:bg-white/[0.06] text-[#101114] dark:text-white group-hover:bg-[#FF1935] group-hover:text-white'
+            }`}
+          >
+            <Icon className="w-4 h-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0">
+            <span
+              className={`block text-[15px] font-semibold leading-snug transition-colors duration-150 motion-reduce:transition-none ${
+                isActiveRoute
+                  ? 'text-[#FF1935]'
+                  : 'text-[#101114] dark:text-white group-hover:text-[#FF1935]'
+              }`}
+            >
+              {item.label}
+            </span>
+            <span className="block text-[12.5px] text-[#5C626B] dark:text-white/60 leading-snug mt-0.5">
+              {item.note}
+            </span>
+          </span>
+        </Link>
+      </li>
+    );
+  };
 
   return (
-    <>
-      {/* Subtle Top Announcement Bar */}
-      <div className="w-full bg-[#101114] text-white border-b border-white/10">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <Link
-            to="/services/vehicle-wrap-fleet-design"
-            className="inline-flex items-center gap-2 group"
-          >
-            <span className="text-white/85 group-hover:text-white transition-colors">
-              Commercial Vehicle Wrap &amp; Fleet Design — initial concept proofs in 48 hours.
-            </span>
-            <span className="text-[#FF1935] font-semibold inline-flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
-              Get a Wrap Quote
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </span>
-          </Link>
-
-          <div className="hidden md:flex items-center gap-5 text-white/65">
-            <a
-              href={`tel:${AGENCY_CONTACT.phoneHref}`}
-              className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-white/85 hover:text-[#FF1935] transition-colors"
-            >
-              <Phone className="w-3 h-3 text-[#FF1935]" />
-              {AGENCY_CONTACT.phoneDisplay}
-            </a>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Sticky Header */}
-      <header
-        id="site-navbar"
-        ref={navRef}
-        className={`sticky top-0 z-50 w-full transition-[padding] duration-200 ${
-          scrolled ? 'pt-3 px-3 sm:px-6 lg:px-10' : 'pt-0 px-0'
-        }`}
+    <header
+      id="site-navbar"
+      ref={navRef}
+      className={`sticky top-0 z-50 w-full transition-[padding] duration-200 motion-reduce:transition-none ${
+        scrolled ? 'pt-3 px-3 sm:px-6 lg:px-10' : 'pt-0 px-0'
+      }`}
+    >
+      <div
+        className={`relative w-full transition-[background-color,border-color,border-radius,height] duration-200 motion-reduce:transition-none ${
+          scrolled
+            ? 'max-w-[1360px] mx-auto rounded-full bg-[#101114] text-white border border-white/15 shadow-[0_14px_36px_rgba(0,0,0,0.36)] px-5 sm:px-8 h-16'
+            : 'bg-white dark:bg-[#0B0D12] text-[#101114] dark:text-white border-b border-[#E4E5E7] dark:border-white/10 px-4 sm:px-8 lg:px-12 h-[74px]'
+        } flex items-center justify-between gap-6`}
       >
-        <div
-          className={`w-full transition-[background-color,border-color,border-radius,height] duration-200 ${
-            scrolled
-              ? 'max-w-[1360px] mx-auto rounded-full bg-[#101114] text-white border border-white/15 shadow-[0_14px_36px_rgba(0,0,0,0.36)] px-5 sm:px-8 h-16'
-              : 'bg-white dark:bg-[#0B0D12] text-[#101114] dark:text-white border-b border-[#E4E5E7] dark:border-white/10 px-4 sm:px-8 lg:px-12 h-[74px]'
-          } flex items-center justify-between gap-8`}
+        {/* Brand Mark */}
+        <Link
+          to="/"
+          aria-label="ReachWick Home"
+          className={`flex items-center shrink-0 rounded-md py-1 ${activeRing}`}
         >
-          {/* Zone 1: Brand Mark */}
-          <Link
-            to="/"
-            aria-label="ReachWick Home"
-            className="flex items-center shrink-0 group py-1"
-          >
-            <img
-              src={BRAND_ASSETS.logoTransparent}
-              alt="ReachWick"
-              width={92}
-              height={38}
-              className="h-8 sm:h-9 w-auto object-contain transition-transform duration-200 group-hover:scale-[1.03]"
-            />
-          </Link>
+          <img
+            src={BRAND_ASSETS.logoTransparent}
+            alt="ReachWick"
+            width={92}
+            height={38}
+            className="h-8 sm:h-9 w-auto object-contain"
+          />
+        </Link>
 
-          {/* Zone 2: Clean 5-Link Primary Navigation */}
-          <nav className="hidden lg:flex items-center gap-7" aria-label="Primary">
+        {/* Primary Navigation */}
+        <nav className="hidden lg:flex items-center gap-6" aria-label="Primary">
+          {/* Services Trigger */}
+          <div
+            onMouseEnter={() => handleOpenHover('services')}
+            onMouseLeave={scheduleClose}
+            className="flex items-center"
+          >
             <button
+              ref={(el) => {
+                triggerRefs.current.services = el;
+              }}
               type="button"
-              onClick={() => setOpenMenu((m) => (m === 'services' ? null : 'services'))}
-              className={`inline-flex items-center gap-1.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              onClick={() => handleToggleClick('services')}
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold rounded-md px-2 py-1.5 transition-colors motion-reduce:transition-none whitespace-nowrap shrink-0 cursor-pointer ${activeRing} ${
                 pathname.startsWith('/services') || openMenu === 'services'
                   ? 'text-[#FF1935]'
                   : isDarkSurface
@@ -166,19 +262,33 @@ export function Navbar() {
                     : 'text-[#101114] hover:text-[#FF1935]'
               }`}
               aria-expanded={openMenu === 'services'}
+              aria-haspopup="true"
+              aria-controls="nav-dropdown-services"
             >
-              Services
+              <Layers className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+              <span>Services</span>
               <ChevronDown
-                className={`w-4 h-4 transition-transform duration-200 ${
+                className={`w-3.5 h-3.5 transition-transform duration-200 motion-reduce:transition-none ${
                   openMenu === 'services' ? 'rotate-180' : ''
                 }`}
+                aria-hidden="true"
               />
             </button>
+          </div>
 
+          {/* Solutions Trigger */}
+          <div
+            onMouseEnter={() => handleOpenHover('solutions')}
+            onMouseLeave={scheduleClose}
+            className="flex items-center"
+          >
             <button
+              ref={(el) => {
+                triggerRefs.current.solutions = el;
+              }}
               type="button"
-              onClick={() => setOpenMenu((m) => (m === 'solutions' ? null : 'solutions'))}
-              className={`inline-flex items-center gap-1.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              onClick={() => handleToggleClick('solutions')}
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold rounded-md px-2 py-1.5 transition-colors motion-reduce:transition-none whitespace-nowrap shrink-0 cursor-pointer ${activeRing} ${
                 pathname.startsWith('/solutions') || openMenu === 'solutions'
                   ? 'text-[#FF1935]'
                   : isDarkSurface
@@ -186,595 +296,673 @@ export function Navbar() {
                     : 'text-[#101114] hover:text-[#FF1935]'
               }`}
               aria-expanded={openMenu === 'solutions'}
+              aria-haspopup="true"
+              aria-controls="nav-dropdown-solutions"
             >
-              Solutions
+              <Bot className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+              <span>Solutions</span>
               <ChevronDown
-                className={`w-4 h-4 transition-transform duration-200 ${
+                className={`w-3.5 h-3.5 transition-transform duration-200 motion-reduce:transition-none ${
                   openMenu === 'solutions' ? 'rotate-180' : ''
                 }`}
+                aria-hidden="true"
               />
             </button>
+          </div>
 
-            <Link
-              to="/work"
-              className={`text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                pathname.startsWith('/work')
-                  ? 'text-[#FF1935]'
-                  : isDarkSurface
-                    ? 'text-white/90 hover:text-[#FF1935]'
-                    : 'text-[#101114] hover:text-[#FF1935]'
-              }`}
-            >
-              Case Studies
-            </Link>
+          {/* Direct Links: Case Studies & Industries */}
+          <Link
+            to="/work"
+            onMouseEnter={() => setOpenMenu(null)}
+            className={`inline-flex items-center gap-1.5 text-sm font-semibold rounded-md px-2 py-1.5 transition-colors motion-reduce:transition-none whitespace-nowrap shrink-0 ${activeRing} ${
+              pathname.startsWith('/work')
+                ? 'text-[#FF1935]'
+                : isDarkSurface
+                  ? 'text-white/90 hover:text-[#FF1935]'
+                  : 'text-[#101114] hover:text-[#FF1935]'
+            }`}
+          >
+            <FolderKanban className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+            <span>Case Studies</span>
+          </Link>
 
-            <Link
-              to="/industries"
-              className={`text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                pathname === '/industries'
-                  ? 'text-[#FF1935]'
-                  : isDarkSurface
-                    ? 'text-white/90 hover:text-[#FF1935]'
-                    : 'text-[#101114] hover:text-[#FF1935]'
-              }`}
-            >
-              Industries
-            </Link>
+          <Link
+            to="/industries"
+            onMouseEnter={() => setOpenMenu(null)}
+            className={`inline-flex items-center gap-1.5 text-sm font-semibold rounded-md px-2 py-1.5 transition-colors motion-reduce:transition-none whitespace-nowrap shrink-0 ${activeRing} ${
+              pathname === '/industries'
+                ? 'text-[#FF1935]'
+                : isDarkSurface
+                  ? 'text-white/90 hover:text-[#FF1935]'
+                  : 'text-[#101114] hover:text-[#FF1935]'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+            <span>Industries</span>
+          </Link>
 
+          {/* Company Trigger + Anchored Compact Single-Column Dropdown */}
+          <div
+            onMouseEnter={() => handleOpenHover('company')}
+            onMouseLeave={scheduleClose}
+            className="relative flex items-center"
+          >
             <button
+              ref={(el) => {
+                triggerRefs.current.company = el;
+              }}
               type="button"
-              onClick={() => setOpenMenu((m) => (m === 'company' ? null : 'company'))}
-              className={`inline-flex items-center gap-1.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                ['/about', '/growth-plans', '/insights', '/faq', '/contact'].some((p) =>
-                  pathname.startsWith(p)
-                ) || openMenu === 'company'
+              onClick={() => handleToggleClick('company')}
+              className={`inline-flex items-center gap-1.5 text-sm font-semibold rounded-md px-2 py-1.5 transition-colors motion-reduce:transition-none whitespace-nowrap shrink-0 cursor-pointer ${activeRing} ${
+                isCompanyActive || openMenu === 'company'
                   ? 'text-[#FF1935]'
                   : isDarkSurface
                     ? 'text-white/90 hover:text-[#FF1935]'
                     : 'text-[#101114] hover:text-[#FF1935]'
               }`}
               aria-expanded={openMenu === 'company'}
+              aria-haspopup="true"
+              aria-controls="nav-dropdown-company"
             >
-              Company
+              <Compass className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+              <span>Company</span>
               <ChevronDown
-                className={`w-4 h-4 transition-transform duration-200 ${
+                className={`w-3.5 h-3.5 transition-transform duration-200 motion-reduce:transition-none ${
                   openMenu === 'company' ? 'rotate-180' : ''
                 }`}
+                aria-hidden="true"
               />
             </button>
-          </nav>
 
-          {/* Zone 3: Theme Toggle + Primary CTA */}
-          <div className="hidden lg:flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
-                isDarkSurface
-                  ? 'border-white/15 bg-white/5 text-white hover:border-[#FF1935]/45 hover:text-[#FF1935]'
-                  : 'border-[#E4E5E7] bg-[#F6F6F4] text-[#101114] hover:border-[#101114]'
+            {/* Compact Single-Column Company Dropdown (320px, anchored beneath Company) */}
+            <div
+              id="nav-dropdown-company"
+              onMouseEnter={cancelScheduledClose}
+              onMouseLeave={scheduleClose}
+              aria-hidden={openMenu !== 'company'}
+              className={`hidden lg:block absolute left-1/2 -translate-x-1/2 top-full pt-3 z-50 transition-all duration-200 ease-out motion-reduce:transition-none ${
+                openMenu === 'company'
+                  ? 'opacity-100 translate-y-0 pointer-events-auto visible'
+                  : 'opacity-0 -translate-y-1.5 pointer-events-none invisible'
               }`}
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+              <div className="w-[320px] max-w-[calc(100vw-32px)] rounded-2xl bg-white dark:bg-[#0D1018] border border-[#E4E5E7] dark:border-white/15 shadow-[0_24px_56px_rgba(0,0,0,0.2)] overflow-hidden">
+                <div className="h-[2px] w-full bg-[#FF1935]" />
+                <div className="p-3">
+                  <ul className="space-y-0.5">{NAV_COMPANY.map(renderDesktopItem)}</ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </nav>
+
+        {/* Right Controls: Theme Toggle + Book a Call */}
+        <div className="hidden lg:flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors motion-reduce:transition-none cursor-pointer ${activeRing} ${
+              isDarkSurface
+                ? 'border-white/15 bg-white/5 text-white hover:border-[#FF1935]/55 hover:text-[#FF1935]'
+                : 'border-[#E4E5E7] bg-[#F6F6F4] text-[#101114] hover:border-[#101114]'
+            }`}
+          >
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Moon className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+
+          <Link
+            to="/book-a-call"
+            className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm font-semibold transition-colors motion-reduce:transition-none whitespace-nowrap shrink-0 ${activeRing} ${
+              scrolled
+                ? 'bg-[#FF1935] text-white hover:bg-white hover:text-[#101114]'
+                : 'bg-[#101114] dark:bg-[#FF1935] text-white hover:bg-[#FF1935] dark:hover:bg-white dark:hover:text-[#101114]'
+            }`}
+          >
+            <span>Book a Call</span>
+            <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+          </Link>
+        </div>
+
+        {/* Mobile Controls */}
+        <div className="lg:hidden flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className={`p-2 rounded-full border cursor-pointer ${activeRing} ${
+              isDarkSurface
+                ? 'border-white/15 text-white'
+                : 'border-[#E4E5E7] text-[#101114]'
+            }`}
+          >
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Moon className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileOpen((o) => !o)}
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-navigation-drawer"
+            aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className={`p-2 rounded-xl cursor-pointer ${activeRing} ${
+              isDarkSurface ? 'text-white hover:bg-white/10' : 'text-[#101114] hover:bg-[#F6F6F4]'
+            }`}
+          >
+            {mobileOpen ? (
+              <X className="w-6 h-6" aria-hidden="true" />
+            ) : (
+              <Menu className="w-6 h-6" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* SERVICES MEGA MENU (920px, 2 Categorised Groups + White-Label Partnership Panel) */}
+      <div
+        id="nav-dropdown-services"
+        onMouseEnter={cancelScheduledClose}
+        onMouseLeave={scheduleClose}
+        aria-hidden={openMenu !== 'services'}
+        className={`hidden lg:block absolute left-1/2 -translate-x-1/2 top-full pt-2.5 z-50 transition-all duration-200 ease-out motion-reduce:transition-none ${
+          openMenu === 'services'
+            ? 'opacity-100 translate-y-0 pointer-events-auto visible'
+            : 'opacity-0 -translate-y-1.5 pointer-events-none invisible'
+        }`}
+      >
+        <div className="w-[min(920px,calc(100vw-32px))] rounded-2xl bg-white dark:bg-[#0D1018] border border-[#E4E5E7] dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
+          <div className="h-[2px] w-full bg-[#FF1935]" />
+
+          <div className="p-6 space-y-5">
+            {/* Top Utility Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-[#EAECEF] dark:border-white/10">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#5C626B] dark:text-white/55">
+                Explore Our Services
+              </p>
+              <Link
+                to="/services"
+                onClick={() => setOpenMenu(null)}
+                className={`inline-flex items-center gap-1 text-xs font-semibold text-[#FF1935] hover:underline rounded-sm ${focusRing}`}
+              >
+                <span>View all services</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            {/* Two Categorised Groups */}
+            <div className="grid grid-cols-12 gap-6 items-start">
+              {/* Left Column: Design & Digital Services (5 items) */}
+              <div className="col-span-7 space-y-2.5">
+                <p className="px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                  Design &amp; Digital Services
+                </p>
+                <ul className="space-y-0.5">{NAV_SERVICES_DIRECT.map(renderDesktopItem)}</ul>
+              </div>
+
+              {/* Right Column: White-Label Services (2 items) + Partnership CTA Panel */}
+              <div className="col-span-5 pl-6 border-l border-[#EAECEF] dark:border-white/10 flex flex-col justify-between gap-4 h-full">
+                <div className="space-y-2.5">
+                  <p className="px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                    White-Label Services
+                  </p>
+                  <ul className="space-y-0.5">
+                    {NAV_SERVICES_WHITE_LABEL.map(renderDesktopItem)}
+                  </ul>
+                </div>
+
+                {/* Compact Partnership CTA Panel */}
+                <div className="rounded-xl bg-[#F6F6F4] dark:bg-white/[0.04] border border-[#E4E5E7] dark:border-white/10 p-4 space-y-2.5">
+                  <p className="text-sm font-extrabold text-[#101114] dark:text-white leading-snug">
+                    Your brand. Our expertise.
+                  </p>
+                  <p className="text-xs text-[#5C626B] dark:text-white/65 leading-relaxed">
+                    Specialist creative and technical support behind the scenes.
+                  </p>
+                  <Link
+                    to="/contact?service=White-Label+Wrap+Design+Partnership"
+                    onClick={() => setOpenMenu(null)}
+                    className={`inline-flex items-center gap-1 text-xs font-bold text-[#FF1935] hover:underline pt-0.5 rounded-sm ${focusRing}`}
+                  >
+                    <span>Discuss a partnership</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Compact Contact Footer */}
+          <div className="px-6 py-3 bg-[#F6F6F4] dark:bg-white/[0.03] border-t border-[#EAECEF] dark:border-white/10 flex items-center justify-between gap-4 text-xs">
+            <a
+              href={`mailto:${AGENCY_CONTACT.email}`}
+              className={`inline-flex items-center gap-1.5 font-mono font-medium text-[#5C626B] dark:text-white/70 hover:text-[#FF1935] transition-colors rounded-sm ${focusRing}`}
+            >
+              <Mail className="w-3.5 h-3.5 text-[#FF1935]" aria-hidden="true" />
+              <span>{AGENCY_CONTACT.email}</span>
+            </a>
+            <Link
+              to="/book-a-call"
+              onClick={() => setOpenMenu(null)}
+              className={`inline-flex items-center gap-1 font-semibold text-[#FF1935] hover:underline rounded-sm ${focusRing}`}
+            >
+              <span>Book a Discovery Call</span>
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* SOLUTIONS MEGA MENU (800px, 2 Categorised Groups, Consistent Treatment — No Badges) */}
+      <div
+        id="nav-dropdown-solutions"
+        onMouseEnter={cancelScheduledClose}
+        onMouseLeave={scheduleClose}
+        aria-hidden={openMenu !== 'solutions'}
+        className={`hidden lg:block absolute left-1/2 -translate-x-1/2 top-full pt-2.5 z-50 transition-all duration-200 ease-out motion-reduce:transition-none ${
+          openMenu === 'solutions'
+            ? 'opacity-100 translate-y-0 pointer-events-auto visible'
+            : 'opacity-0 -translate-y-1.5 pointer-events-none invisible'
+        }`}
+      >
+        <div className="w-[min(800px,calc(100vw-32px))] rounded-2xl bg-white dark:bg-[#0D1018] border border-[#E4E5E7] dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
+          <div className="h-[2px] w-full bg-[#FF1935]" />
+
+          <div className="p-6 space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-[#EAECEF] dark:border-white/10">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#5C626B] dark:text-white/55">
+                Intelligent Business Solutions
+              </p>
+              <Link
+                to="/solutions"
+                onClick={() => setOpenMenu(null)}
+                className={`inline-flex items-center gap-1 text-xs font-semibold text-[#FF1935] hover:underline rounded-sm ${focusRing}`}
+              >
+                <span>View all solutions</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-12 gap-6 items-start">
+              {/* Left Group: Managed Product — Agentic Websites */}
+              <div className="col-span-5 space-y-2.5">
+                <p className="px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                  Managed Product
+                </p>
+
+                <div className="rounded-xl bg-[#F6F6F4] dark:bg-white/[0.04] border border-[#E4E5E7] dark:border-white/12 p-4 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="w-9 h-9 rounded-lg bg-[#101114] dark:bg-white/10 text-[#FF1935] flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md border border-[#DCDFE5] dark:border-white/15 bg-white dark:bg-[#0D1018] font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#5C626B] dark:text-white/70">
+                      Product
+                    </span>
+                  </div>
+
+                  {/* Compact Original Product Interface Illustration */}
+                  <div
+                    aria-hidden="true"
+                    className="rounded-lg bg-[#101114] border border-white/10 p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#FF1935]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-white/25" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-white/25" />
+                      </div>
+                      <span className="font-mono text-[9px] text-white/50">CONNECTED SYSTEM</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[9px] font-mono text-white/80">
+                      <span className="px-1.5 py-1 rounded bg-white/[0.06] border border-white/10 text-center">
+                        Website
+                      </span>
+                      <span className="px-1.5 py-1 rounded bg-[#FF1935]/20 border border-[#FF1935]/40 text-white text-center">
+                        AI Assist
+                      </span>
+                      <span className="px-1.5 py-1 rounded bg-white/[0.06] border border-white/10 text-center">
+                        CRM Sync
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="text-[15px] font-bold text-[#101114] dark:text-white leading-snug">
+                      {NAV_SOLUTIONS_PRODUCT.label}
+                    </p>
+                    <p className="text-xs text-[#5C626B] dark:text-white/65 leading-relaxed">
+                      {NAV_SOLUTIONS_PRODUCT.note}
+                    </p>
+                  </div>
+
+                  <Link
+                    to={NAV_SOLUTIONS_PRODUCT.to}
+                    onClick={() => setOpenMenu(null)}
+                    className={`inline-flex items-center gap-1 text-xs font-bold text-[#FF1935] hover:underline rounded-sm ${focusRing}`}
+                  >
+                    <span>Explore the Product</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+
+              {/* Right Group: AI & Business Automation (4 items) */}
+              <div className="col-span-7 pl-6 border-l border-[#EAECEF] dark:border-white/10 space-y-2.5">
+                <p className="px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                  AI &amp; Business Automation
+                </p>
+                <ul className="space-y-0.5">
+                  {NAV_SOLUTIONS_AUTOMATION.map(renderDesktopItem)}
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-6 py-3 bg-[#F6F6F4] dark:bg-white/[0.03] border-t border-[#EAECEF] dark:border-white/10 flex items-center justify-between gap-4 text-xs">
+            <span className="text-[#5C626B] dark:text-white/65">
+              Explore what AI could do for your business.
+            </span>
+            <Link
+              to="/book-a-call"
+              onClick={() => setOpenMenu(null)}
+              className={`inline-flex items-center gap-1 font-semibold text-[#FF1935] hover:underline rounded-sm ${focusRing}`}
+            >
+              <span>Book a Call</span>
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Navigation Drawer (Categorised Smooth Accordions) */}
+      {mobileOpen && (
+        <div
+          id="mobile-navigation-drawer"
+          className="lg:hidden mt-2 mx-2 rounded-2xl bg-white dark:bg-[#0D1018] border border-[#E4E5E7] dark:border-white/15 shadow-2xl overflow-hidden max-h-[82vh] overflow-y-auto"
+        >
+          <div className="h-[2px] w-full bg-[#FF1935]" />
+          <nav aria-label="Mobile Navigation" className="px-4 py-4 space-y-2.5">
+            {/* Mobile Services Accordion */}
+            <div className="rounded-xl border border-[#E4E5E7] dark:border-white/10 overflow-hidden">
+              <button
+                type="button"
+                id="mobile-btn-services"
+                onClick={() =>
+                  setMobileSection((s) => (s === 'services' ? null : 'services'))
+                }
+                aria-expanded={mobileSection === 'services'}
+                aria-controls="mobile-panel-services"
+                className={`w-full px-4 py-3 flex items-center justify-between text-sm font-bold text-[#101114] dark:text-white bg-[#F6F6F4] dark:bg-white/[0.04] cursor-pointer ${focusRing}`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#FF1935]" aria-hidden="true" />
+                  <span>Services</span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#FF1935] transition-transform duration-300 motion-reduce:transition-none ${
+                    mobileSection === 'services' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+              <SmoothAccordionPanel
+                id="mobile-panel-services"
+                labelledBy="mobile-btn-services"
+                isOpen={mobileSection === 'services'}
+                className="p-3 space-y-3 bg-white dark:bg-[#0D1018]"
+              >
+                <div className="space-y-1">
+                  <p className="px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                    Design &amp; Digital Services
+                  </p>
+                  <ul className="space-y-0.5">
+                    {NAV_SERVICES_DIRECT.map((item) => {
+                      const Icon = MENU_ICONS[item.icon];
+                      return (
+                        <li key={item.to}>
+                          <Link
+                            to={item.to}
+                            className={`flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-[#101114] dark:text-white/90 hover:bg-[#F6F6F4] dark:hover:bg-white/5 ${focusRing}`}
+                          >
+                            <Icon
+                              className="w-3.5 h-3.5 text-[#FF1935] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              <span className="block">{item.label}</span>
+                              <span className="block text-[11px] font-normal text-[#5C626B] dark:text-white/55">
+                                {item.note}
+                              </span>
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-[#EAECEF] dark:border-white/10">
+                  <p className="px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                    White-Label Services
+                  </p>
+                  <ul className="space-y-0.5">
+                    {NAV_SERVICES_WHITE_LABEL.map((item) => {
+                      const Icon = MENU_ICONS[item.icon];
+                      return (
+                        <li key={item.to}>
+                          <Link
+                            to={item.to}
+                            className={`flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-[#101114] dark:text-white/90 hover:bg-[#F6F6F4] dark:hover:bg-white/5 ${focusRing}`}
+                          >
+                            <Icon
+                              className="w-3.5 h-3.5 text-[#FF1935] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              <span className="block">{item.label}</span>
+                              <span className="block text-[11px] font-normal text-[#5C626B] dark:text-white/55">
+                                {item.note}
+                              </span>
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <Link
+                  to="/services"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#FF1935] ${focusRing}`}
+                >
+                  <span>View all services</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              </SmoothAccordionPanel>
+            </div>
+
+            {/* Mobile Solutions Accordion */}
+            <div className="rounded-xl border border-[#E4E5E7] dark:border-white/10 overflow-hidden">
+              <button
+                type="button"
+                id="mobile-btn-solutions"
+                onClick={() =>
+                  setMobileSection((s) => (s === 'solutions' ? null : 'solutions'))
+                }
+                aria-expanded={mobileSection === 'solutions'}
+                aria-controls="mobile-panel-solutions"
+                className={`w-full px-4 py-3 flex items-center justify-between text-sm font-bold text-[#101114] dark:text-white bg-[#F6F6F4] dark:bg-white/[0.04] cursor-pointer ${focusRing}`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-[#FF1935]" aria-hidden="true" />
+                  <span>Solutions</span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#FF1935] transition-transform duration-300 motion-reduce:transition-none ${
+                    mobileSection === 'solutions' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+              <SmoothAccordionPanel
+                id="mobile-panel-solutions"
+                labelledBy="mobile-btn-solutions"
+                isOpen={mobileSection === 'solutions'}
+                className="p-3 space-y-3 bg-white dark:bg-[#0D1018]"
+              >
+                <div className="space-y-1.5">
+                  <p className="px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                    Managed Product
+                  </p>
+                  <Link
+                    to={NAV_SOLUTIONS_PRODUCT.to}
+                    className={`flex items-start justify-between gap-2.5 px-3 py-2.5 rounded-xl bg-[#F6F6F4] dark:bg-white/[0.04] border border-[#E4E5E7] dark:border-white/10 text-xs font-semibold text-[#101114] dark:text-white ${focusRing}`}
+                  >
+                    <span className="flex items-start gap-2.5">
+                      <Sparkles
+                        className="w-3.5 h-3.5 text-[#FF1935] shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        <span className="block font-bold">{NAV_SOLUTIONS_PRODUCT.label}</span>
+                        <span className="block text-[11px] font-normal text-[#5C626B] dark:text-white/60 mt-0.5">
+                          {NAV_SOLUTIONS_PRODUCT.note}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded border border-[#DCDFE5] dark:border-white/15 bg-white dark:bg-[#0D1018] font-mono text-[9px] uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/70 shrink-0">
+                      Product
+                    </span>
+                  </Link>
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-[#EAECEF] dark:border-white/10">
+                  <p className="px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A8190] dark:text-white/45">
+                    AI &amp; Business Automation
+                  </p>
+                  <ul className="space-y-0.5">
+                    {NAV_SOLUTIONS_AUTOMATION.map((item) => {
+                      const Icon = MENU_ICONS[item.icon];
+                      return (
+                        <li key={item.to}>
+                          <Link
+                            to={item.to}
+                            className={`flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-[#101114] dark:text-white/90 hover:bg-[#F6F6F4] dark:hover:bg-white/5 ${focusRing}`}
+                          >
+                            <Icon
+                              className="w-3.5 h-3.5 text-[#FF1935] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              <span className="block">{item.label}</span>
+                              <span className="block text-[11px] font-normal text-[#5C626B] dark:text-white/55">
+                                {item.note}
+                              </span>
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <Link
+                  to="/solutions"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#FF1935] ${focusRing}`}
+                >
+                  <span>View all solutions</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              </SmoothAccordionPanel>
+            </div>
+
+            <Link
+              to="/work"
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-[#101114] dark:text-white hover:bg-[#F6F6F4] dark:hover:bg-white/5 ${focusRing}`}
+            >
+              <FolderKanban className="w-4 h-4 text-[#FF1935]" aria-hidden="true" />
+              <span>Case Studies</span>
+            </Link>
+
+            <Link
+              to="/industries"
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold text-[#101114] dark:text-white hover:bg-[#F6F6F4] dark:hover:bg-white/5 ${focusRing}`}
+            >
+              <Building2 className="w-4 h-4 text-[#FF1935]" aria-hidden="true" />
+              <span>Industries</span>
+            </Link>
+
+            {/* Mobile Company Accordion */}
+            <div className="rounded-xl border border-[#E4E5E7] dark:border-white/10 overflow-hidden">
+              <button
+                type="button"
+                id="mobile-btn-company"
+                onClick={() => setMobileSection((s) => (s === 'company' ? null : 'company'))}
+                aria-expanded={mobileSection === 'company'}
+                aria-controls="mobile-panel-company"
+                className={`w-full px-4 py-3 flex items-center justify-between text-sm font-bold text-[#101114] dark:text-white bg-[#F6F6F4] dark:bg-white/[0.04] cursor-pointer ${focusRing}`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-[#FF1935]" aria-hidden="true" />
+                  <span>Company</span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[#FF1935] transition-transform duration-300 motion-reduce:transition-none ${
+                    mobileSection === 'company' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+              <SmoothAccordionPanel
+                id="mobile-panel-company"
+                labelledBy="mobile-btn-company"
+                isOpen={mobileSection === 'company'}
+                className="p-2.5 bg-white dark:bg-[#0D1018]"
+              >
+                <ul className="space-y-0.5">
+                  {NAV_COMPANY.map((item) => {
+                    const Icon = MENU_ICONS[item.icon];
+                    return (
+                      <li key={item.to}>
+                        <Link
+                          to={item.to}
+                          className={`flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-[#101114] dark:text-white/90 hover:bg-[#F6F6F4] dark:hover:bg-white/5 ${focusRing}`}
+                        >
+                          <Icon
+                            className="w-3.5 h-3.5 text-[#FF1935] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            <span className="block">{item.label}</span>
+                            <span className="block text-[11px] font-normal text-[#5C626B] dark:text-white/55">
+                              {item.note}
+                            </span>
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </SmoothAccordionPanel>
+            </div>
 
             <Link
               to="/book-a-call"
-              className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                scrolled
-                  ? 'bg-[#FF1935] text-white hover:bg-white hover:text-[#101114]'
-                  : 'bg-[#101114] dark:bg-[#FF1935] text-white hover:bg-[#FF1935] dark:hover:bg-white dark:hover:text-[#101114]'
-              }`}
+              className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#FF1935] text-white text-sm font-semibold hover:bg-[#101114] transition-colors motion-reduce:transition-none ${focusRing}`}
             >
-              Book a Call
-              <ArrowUpRight className="w-4 h-4" />
+              <span>Book a Call</span>
+              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
             </Link>
-          </div>
-
-          {/* Mobile Controls */}
-          <div className="lg:hidden flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle dark and light mode"
-              className={`p-2 rounded-full border cursor-pointer ${
-                isDarkSurface
-                  ? 'border-white/15 text-white'
-                  : 'border-[#E4E5E7] text-[#101114]'
-              }`}
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileOpen((o) => !o)}
-              className={`p-2 rounded-xl cursor-pointer ${
-                isDarkSurface ? 'text-white hover:bg-white/10' : 'text-[#101114] hover:bg-[#F6F6F4]'
-              }`}
-              aria-label="Toggle navigation menu"
-            >
-              {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-            </button>
-          </div>
+          </nav>
         </div>
-
-        {/* Refined Boxed Desktop Mega Menus */}
-        <AnimatePresence>
-          {openMenu && (
-            <motion.div
-              key={openMenu}
-              initial={{ opacity: 0, y: 8, scale: 0.99 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.99 }}
-              transition={{ duration: 0.16, ease: 'easeOut' }}
-              className="hidden lg:block absolute left-1/2 -translate-x-1/2 top-full mt-3 w-[900px] max-w-[94vw] rounded-2xl bg-white dark:bg-[#0D1018] border border-[#E4E5E7] dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden"
-            >
-              <div className="h-[2px] w-full bg-gradient-to-r from-[#FF1935] via-[#FF1935]/40 to-transparent" />
-
-              {/* SERVICES MEGA MENU — Grouped into Technology, Creative & Growth */}
-              {openMenu === 'services' && (
-                <div className="p-6 grid grid-cols-12 gap-6">
-                  {/* Technology Group */}
-                  <div className="col-span-6 space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-[#E4E5E7] dark:border-white/10">
-                      <p className="text-xs font-semibold text-[#5C626B] dark:text-white/55">
-                        Technology &amp; AI
-                      </p>
-                      <Link
-                        to="/services"
-                        className="text-xs font-semibold text-[#FF1935] hover:underline"
-                      >
-                        All 7 Services →
-                      </Link>
-                    </div>
-                    <div className="space-y-1.5">
-                      {techServices.map((svc) => {
-                        const Icon = SERVICE_ICONS[svc.slug] || Layers;
-                        const isFlagship = svc.slug === 'agentic-ai-automation';
-                        return (
-                          <Link
-                            key={svc.slug}
-                            to={`/services/${svc.slug}`}
-                            className={`group p-3 rounded-xl border transition-colors flex items-start gap-3 ${
-                              isFlagship
-                                ? 'bg-[#F6F6F4] dark:bg-white/[0.04] border-[#E4E5E7] dark:border-white/10 hover:border-[#FF1935]/40'
-                                : 'border-transparent hover:bg-[#F6F6F4] dark:hover:bg-white/[0.04]'
-                            }`}
-                          >
-                            <div
-                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                                isFlagship
-                                  ? 'bg-[#FF1935] text-white'
-                                  : 'bg-[#F6F6F4] dark:bg-white/8 text-[#101114] dark:text-white group-hover:bg-[#FF1935] group-hover:text-white transition-colors'
-                              }`}
-                            >
-                              <Icon className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-sm font-bold text-[#101114] dark:text-white group-hover:text-[#FF1935] transition-colors">
-                                {svc.title}
-                              </p>
-                              <p className="text-xs text-[#5C626B] dark:text-white/60 line-clamp-1 mt-0.5">
-                                {svc.tagline}
-                              </p>
-                            </div>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Creative & Growth Groups */}
-                  <div className="col-span-6 space-y-5">
-                    <div className="space-y-2.5">
-                      <p className="text-xs font-semibold text-[#5C626B] dark:text-white/55 pb-2 border-b border-[#E4E5E7] dark:border-white/10">
-                        Creative &amp; Specialist Design
-                      </p>
-                      <div className="space-y-1.5">
-                        {creativeServices.map((svc) => {
-                          const Icon = SERVICE_ICONS[svc.slug] || Layers;
-                          const isWrapFeatured = svc.slug === 'vehicle-wrap-fleet-design';
-                          return (
-                            <Link
-                              key={svc.slug}
-                              to={`/services/${svc.slug}`}
-                              className={`group p-3 rounded-xl border transition-colors flex items-start gap-3 ${
-                                isWrapFeatured
-                                  ? 'bg-[#F6F6F4] dark:bg-white/[0.05] border-[#FF1935]/40 hover:border-[#FF1935]'
-                                  : 'border-transparent hover:bg-[#F6F6F4] dark:hover:bg-white/[0.04]'
-                              }`}
-                            >
-                              <div
-                                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                                  isWrapFeatured
-                                    ? 'bg-[#FF1935] text-white'
-                                    : 'bg-[#F6F6F4] dark:bg-white/8 text-[#101114] dark:text-white group-hover:bg-[#FF1935] group-hover:text-white'
-                                }`}
-                              >
-                                <Icon className="w-4 h-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-sm font-bold text-[#101114] dark:text-white group-hover:text-[#FF1935] transition-colors">
-                                  {svc.title}
-                                  {isWrapFeatured && (
-                                    <span className="ml-2 text-[10px] font-semibold text-[#FF1935]">
-                                      Featured
-                                    </span>
-                                  )}
-                                </p>
-                                <p className="text-xs text-[#5C626B] dark:text-white/60 line-clamp-1 mt-0.5">
-                                  {svc.tagline}
-                                </p>
-                              </div>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <p className="text-xs font-semibold text-[#5C626B] dark:text-white/55 pb-2 border-b border-[#E4E5E7] dark:border-white/10">
-                        Growth &amp; Ongoing Support
-                      </p>
-                      <div className="space-y-1.5">
-                        {growthServices.map((svc) => {
-                          const Icon = SERVICE_ICONS[svc.slug] || TrendingUp;
-                          return (
-                            <Link
-                              key={svc.slug}
-                              to={`/services/${svc.slug}`}
-                              className="group p-3 rounded-xl hover:bg-[#F6F6F4] dark:hover:bg-white/[0.04] transition-colors flex items-start gap-3"
-                            >
-                              <div className="w-8 h-8 rounded-lg bg-[#F6F6F4] dark:bg-white/8 text-[#101114] dark:text-white group-hover:bg-[#FF1935] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                                <Icon className="w-4 h-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-sm font-bold text-[#101114] dark:text-white group-hover:text-[#FF1935] transition-colors">
-                                  {svc.title}
-                                </p>
-                                <p className="text-xs text-[#5C626B] dark:text-white/60 line-clamp-1 mt-0.5">
-                                  {svc.tagline}
-                                </p>
-                              </div>
-                            </Link>
-                          );
-                        })}
-                        <Link
-                          to="/growth-plans"
-                          className="group p-3 rounded-xl bg-[#101114] text-white hover:bg-[#1A1D24] transition-colors flex items-center justify-between gap-3"
-                        >
-                          <div>
-                            <p className="text-sm font-bold">Growth Plans &amp; Retainers</p>
-                            <p className="text-xs text-white/65 mt-0.5">
-                              Flexible monthly care, marketing, and AI support
-                            </p>
-                          </div>
-                          <ArrowUpRight className="w-4 h-4 text-[#FF1935] shrink-0" />
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* SOLUTIONS MEGA MENU */}
-              {openMenu === 'solutions' && (
-                <div className="p-6 grid grid-cols-12 gap-6">
-                  <div className="col-span-8 space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-[#E4E5E7] dark:border-white/10">
-                      <p className="text-xs font-semibold text-[#5C626B] dark:text-white/55">
-                        Practical Business Solutions
-                      </p>
-                      <Link
-                        to="/solutions"
-                        className="text-xs font-semibold text-[#FF1935] hover:underline"
-                      >
-                        All Solutions →
-                      </Link>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {REACHWICK_SOLUTIONS.map((sol) => (
-                        <Link
-                          key={sol.slug}
-                          to={`/solutions/${sol.slug}`}
-                          className="group p-3 rounded-xl hover:bg-[#F6F6F4] dark:hover:bg-white/[0.04] transition-colors flex items-start gap-3"
-                        >
-                          <div className="w-8 h-8 rounded-lg bg-[#F6F6F4] dark:bg-white/8 text-[#FF1935] flex items-center justify-center shrink-0">
-                            <Workflow className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-[#101114] dark:text-white group-hover:text-[#FF1935] transition-colors">
-                              {sol.title}
-                            </p>
-                            <p className="text-xs text-[#5C626B] dark:text-white/60 line-clamp-2 mt-0.5">
-                              {sol.summary}
-                            </p>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="col-span-4 rounded-xl bg-[#101114] text-white p-5 flex flex-col justify-between gap-4">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[#FF1935]">Built with Control</p>
-                      <h4 className="text-base font-bold leading-snug">
-                        Not sure which workflows are worth automating first?
-                      </h4>
-                      <p className="text-xs text-white/70 leading-relaxed">
-                        We map your enquiry, CRM, and admin handoffs first and recommend practical
-                        steps with clear human oversight.
-                      </p>
-                    </div>
-                    <Link
-                      to="/contact?service=Agentic+AI+%26+Business+Automation"
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FF1935] text-white text-xs font-semibold hover:bg-white hover:text-[#101114] transition-colors"
-                    >
-                      Book an AI Consultation
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                </div>
-              )}
-
-              {/* COMPANY MEGA MENU (Admin Portal Completely Removed) */}
-              {openMenu === 'company' && (
-                <div className="p-6 grid grid-cols-12 gap-6">
-                  <div className="col-span-7 space-y-3">
-                    <p className="text-xs font-semibold text-[#5C626B] dark:text-white/55 pb-2 border-b border-[#E4E5E7] dark:border-white/10">
-                      ReachWick
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        {
-                          to: '/about',
-                          title: 'About Us',
-                          desc: 'Our positioning and approach',
-                          icon: Users,
-                        },
-                        {
-                          to: '/growth-plans',
-                          title: 'Growth Plans',
-                          desc: 'Ongoing care & monthly partnerships',
-                          icon: Sparkles,
-                        },
-                        {
-                          to: '/insights',
-                          title: 'Insights',
-                          desc: 'Practical guides on AI, web & design',
-                          icon: BookOpen,
-                        },
-                        {
-                          to: '/faq',
-                          title: 'FAQs',
-                          desc: 'Process, ownership & governance',
-                          icon: HelpCircle,
-                        },
-                        {
-                          to: '/contact',
-                          title: 'Contact',
-                          desc: 'Discuss your project or request a quote',
-                          icon: Mail,
-                        },
-                      ].map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <Link
-                            key={item.to}
-                            to={item.to}
-                            className="group p-3 rounded-xl hover:bg-[#F6F6F4] dark:hover:bg-white/[0.04] transition-colors flex items-start gap-3"
-                          >
-                            <div className="w-8 h-8 rounded-lg bg-[#F6F6F4] dark:bg-white/8 text-[#101114] dark:text-white group-hover:bg-[#FF1935] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                              <Icon className="w-4 h-4" />
-                            </div>
-                            <div>
-                              <p className="text-sm font-bold text-[#101114] dark:text-white group-hover:text-[#FF1935] transition-colors">
-                                {item.title}
-                              </p>
-                              <p className="text-xs text-[#5C626B] dark:text-white/60 mt-0.5">
-                                {item.desc}
-                              </p>
-                            </div>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="col-span-5 rounded-xl bg-[#101114] text-white p-5 flex flex-col justify-between gap-4">
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[#FF1935]">
-                        {AGENCY_CONTACT.tagline}
-                      </p>
-                      <h4 className="text-base font-bold leading-snug">
-                        An independent technology and creative growth partner for modern businesses.
-                      </h4>
-                      <p className="text-xs text-white/65">{AGENCY_CONTACT.locationsShort}</p>
-                    </div>
-                    <a
-                      href={`tel:${AGENCY_CONTACT.phoneHref}`}
-                      className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-white/90 hover:text-[#FF1935]"
-                    >
-                      <Phone className="w-3.5 h-3.5 text-[#FF1935]" />
-                      {AGENCY_CONTACT.phoneDisplay}
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              {/* Clean Dropdown Bottom Bar */}
-              <div className="px-6 py-3 bg-[#F6F6F4] dark:bg-white/[0.03] border-t border-[#E4E5E7] dark:border-white/10 flex items-center justify-between gap-4 text-xs">
-                <div className="flex items-center gap-4 text-[#5C626B] dark:text-white/60">
-                  <a
-                    href={`mailto:${AGENCY_CONTACT.email}`}
-                    className="inline-flex items-center gap-1.5 font-mono font-medium hover:text-[#FF1935] transition-colors"
-                  >
-                    <Mail className="w-3.5 h-3.5 text-[#FF1935]" />
-                    {AGENCY_CONTACT.email}
-                  </a>
-                  <span className="opacity-30">·</span>
-                  <a
-                    href={`tel:${AGENCY_CONTACT.phoneHref}`}
-                    className="inline-flex items-center gap-1.5 font-mono font-medium hover:text-[#FF1935] transition-colors"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[#FF1935]" />
-                    {AGENCY_CONTACT.phoneDisplay}
-                  </a>
-                </div>
-                <Link
-                  to="/book-a-call"
-                  className="inline-flex items-center gap-1 font-semibold text-[#FF1935] hover:underline"
-                >
-                  Book a Discovery Call
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Mobile Drawer (Admin Portal Removed) */}
-        <AnimatePresence>
-          {mobileOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              className="lg:hidden mt-2 mx-2 rounded-2xl bg-white dark:bg-[#0D1018] border border-[#E4E5E7] dark:border-white/15 shadow-2xl overflow-hidden max-h-[82vh] overflow-y-auto"
-            >
-              <div className="h-[2px] w-full bg-[#FF1935]" />
-              <div className="px-5 py-5 space-y-3">
-                {/* Services Collapsible */}
-                <div className="rounded-xl border border-[#E4E5E7] dark:border-white/10 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMobileSection((s) => (s === 'services' ? null : 'services'))
-                    }
-                    className="w-full px-4 py-3 flex items-center justify-between text-sm font-bold text-[#101114] dark:text-white bg-[#F6F6F4] dark:bg-white/[0.04] cursor-pointer"
-                  >
-                    <span>Services</span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-[#FF1935] transition-transform duration-200 ${
-                        mobileSection === 'services' ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {mobileSection === 'services' && (
-                    <div className="p-2 space-y-1 bg-white dark:bg-[#0D1018]">
-                      {REACHWICK_SERVICES.map((svc) => (
-                        <Link
-                          key={svc.slug}
-                          to={`/services/${svc.slug}`}
-                          className="block px-3 py-2 rounded-lg text-xs font-semibold text-[#101114] dark:text-white/85 hover:bg-[#F6F6F4] dark:hover:bg-white/5"
-                        >
-                          {svc.title}
-                        </Link>
-                      ))}
-                      <Link
-                        to="/services"
-                        className="block px-3 py-2 rounded-lg text-xs font-semibold text-[#FF1935]"
-                      >
-                        View All Services →
-                      </Link>
-                    </div>
-                  )}
-                </div>
-
-                {/* Solutions Collapsible */}
-                <div className="rounded-xl border border-[#E4E5E7] dark:border-white/10 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMobileSection((s) => (s === 'solutions' ? null : 'solutions'))
-                    }
-                    className="w-full px-4 py-3 flex items-center justify-between text-sm font-bold text-[#101114] dark:text-white bg-[#F6F6F4] dark:bg-white/[0.04] cursor-pointer"
-                  >
-                    <span>Solutions</span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-[#FF1935] transition-transform duration-200 ${
-                        mobileSection === 'solutions' ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {mobileSection === 'solutions' && (
-                    <div className="p-2 space-y-1 bg-white dark:bg-[#0D1018]">
-                      {REACHWICK_SOLUTIONS.map((sol) => (
-                        <Link
-                          key={sol.slug}
-                          to={`/solutions/${sol.slug}`}
-                          className="block px-3 py-2 rounded-lg text-xs font-semibold text-[#101114] dark:text-white/85 hover:bg-[#F6F6F4] dark:hover:bg-white/5"
-                        >
-                          {sol.title}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <Link
-                  to="/work"
-                  className="block px-3 py-2.5 rounded-xl text-sm font-bold text-[#101114] dark:text-white hover:bg-[#F6F6F4] dark:hover:bg-white/5"
-                >
-                  Case Studies
-                </Link>
-
-                <Link
-                  to="/industries"
-                  className="block px-3 py-2.5 rounded-xl text-sm font-bold text-[#101114] dark:text-white hover:bg-[#F6F6F4] dark:hover:bg-white/5"
-                >
-                  Industries
-                </Link>
-
-                {/* Company Collapsible (NO Admin link) */}
-                <div className="rounded-xl border border-[#E4E5E7] dark:border-white/10 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setMobileSection((s) => (s === 'company' ? null : 'company'))}
-                    className="w-full px-4 py-3 flex items-center justify-between text-sm font-bold text-[#101114] dark:text-white bg-[#F6F6F4] dark:bg-white/[0.04] cursor-pointer"
-                  >
-                    <span>Company</span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-[#FF1935] transition-transform duration-200 ${
-                        mobileSection === 'company' ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {mobileSection === 'company' && (
-                    <div className="p-2 grid grid-cols-2 gap-1 bg-white dark:bg-[#0D1018]">
-                      {[
-                        { to: '/about', label: 'About Us' },
-                        { to: '/growth-plans', label: 'Growth Plans' },
-                        { to: '/insights', label: 'Insights' },
-                        { to: '/faq', label: 'FAQs' },
-                        { to: '/contact', label: 'Contact' },
-                      ].map((item) => (
-                        <Link
-                          key={item.to}
-                          to={item.to}
-                          className="px-3 py-2 rounded-lg text-xs font-semibold text-[#101114] dark:text-white/85 hover:bg-[#F6F6F4] dark:hover:bg-white/5"
-                        >
-                          {item.label}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <Link
-                  to="/book-a-call"
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[#FF1935] text-white text-sm font-semibold"
-                >
-                  Book a Call · {AGENCY_CONTACT.phoneDisplay}
-                  <ArrowUpRight className="w-4 h-4" />
-                </Link>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </header>
-    </>
+      )}
+    </header>
   );
 }

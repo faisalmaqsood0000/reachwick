@@ -176,6 +176,30 @@ export function GrowthPlansPage() {
             ))}
           </div>
 
+          {/* Compact Managed Products Subsection */}
+          <div className="rounded-3xl bg-[#101114] text-white border border-white/12 p-7 sm:p-9 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="max-w-2xl space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#FF1935]">
+                Managed Products
+              </p>
+              <h3 className="text-2xl font-extrabold text-white tracking-tight">
+                Managed Technology Products
+              </h3>
+              <p className="text-sm sm:text-base text-white/75 leading-relaxed">
+                Agentic Websites follows a managed product approach, combining an initial setup
+                investment with applicable recurring subscription and operating costs. Product
+                capabilities are configured around your business requirements.
+              </p>
+            </div>
+            <Link
+              to="/solutions/agentic-websites#plans"
+              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[#FF1935] text-white text-sm font-bold hover:bg-white hover:text-[#101114] transition-colors shrink-0"
+            >
+              <span>Explore Agentic Websites</span>
+              <ArrowUpRight className="w-4 h-4" />
+            </Link>
+          </div>
+
           <div className="pt-4 flex flex-wrap items-center gap-4">
             <Link
               to="/book-a-call"

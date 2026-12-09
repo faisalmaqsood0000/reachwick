@@ -10,6 +10,7 @@ import {
   Mail,
   MapPin,
   Phone,
+  Sparkles,
 } from 'lucide-react';
 import { Link, useRouter } from '../hooks/useRouter';
 import { submitPublicEnquiry } from '../lib/cmsService';
@@ -18,7 +19,86 @@ import { Reveal } from '../components/Reveal';
 import { AnimatedSubPageHero } from '../components/AnimatedSubPageHero';
 import { ThemeSelect } from '../components/ThemeSelect';
 
+const AGENTIC_PRODUCT_VALUE = 'Agentic Websites';
+
+const AGENTIC_STARTING_POINTS = [
+  { value: 'new-website', label: 'New Agentic Website' },
+  { value: 'upgrade-existing', label: 'Upgrade Existing Website' },
+  { value: 'undecided', label: 'Not sure yet' },
+] as const;
+
+const AGENTIC_PLAN_OPTIONS = [
+  { value: 'essential', label: 'Agentic Essential (Proposed)' },
+  { value: 'growth', label: 'Agentic Growth (Proposed)' },
+  { value: 'business', label: 'Agentic Business (Proposed)' },
+  { value: 'custom', label: 'Not sure yet / Tailored Configuration' },
+] as const;
+
+const AGENTIC_INDUSTRY_OPTIONS = [
+  { value: '', label: 'Select your industry (optional)' },
+  { value: 'Trades & Local Services', label: 'Trades & Local Services' },
+  { value: 'Wrap Shops & Signmakers', label: 'Wrap Shops & Signmakers' },
+  { value: 'Professional Services', label: 'Professional Services' },
+  { value: 'E-commerce Businesses', label: 'E-commerce Businesses' },
+  { value: 'Agencies & B2B Companies', label: 'Agencies & B2B Companies' },
+  { value: 'Appointment-Based Businesses', label: 'Appointment-Based Businesses' },
+  { value: 'Other UK Business', label: 'Other UK Business' },
+];
+
+const AGENTIC_CAPABILITY_OPTIONS = [
+  'AI Chat Assistant',
+  'AI Voice Assistant',
+  'Prospect Discovery',
+  'Outreach Automation',
+  'Intelligent Follow-Ups',
+  'Appointment Booking',
+  'Lead & CRM Management',
+  'Customer Re-engagement',
+  'Business Reporting',
+  'Human Oversight',
+];
+
+const PLAN_DEFAULT_CAPABILITIES: Record<string, string[]> = {
+  essential: ['AI Chat Assistant', 'Appointment Booking', 'Business Reporting'],
+  growth: [
+    'AI Chat Assistant',
+    'Prospect Discovery',
+    'Outreach Automation',
+    'Intelligent Follow-Ups',
+    'Appointment Booking',
+    'Lead & CRM Management',
+    'Customer Re-engagement',
+    'Business Reporting',
+  ],
+  business: [
+    'AI Chat Assistant',
+    'AI Voice Assistant',
+    'Prospect Discovery',
+    'Outreach Automation',
+    'Intelligent Follow-Ups',
+    'Appointment Booking',
+    'Lead & CRM Management',
+    'Customer Re-engagement',
+    'Business Reporting',
+    'Human Oversight',
+  ],
+};
+
+function formatStartingPointLabel(value: string): string {
+  const found = AGENTIC_STARTING_POINTS.find((o) => o.value === value);
+  return found ? found.label : value;
+}
+
+function formatPlanLabel(value: string): string {
+  const found = AGENTIC_PLAN_OPTIONS.find((o) => o.value === value);
+  return found ? found.label.replace(' (Proposed)', '') : value;
+}
+
 const BASE_SERVICE_OPTIONS = [
+  {
+    value: AGENTIC_PRODUCT_VALUE,
+    label: 'Agentic Websites (Managed Product)',
+  },
   ...REACHWICK_SERVICES.map((svc) => ({
     value: svc.title,
     label: svc.title,
@@ -54,30 +134,80 @@ export function ContactPage() {
   const [contactPreference, setContactPreference] = useState('Email or Phone');
   const [aiProcess, setAiProcess] = useState('');
   const [currentSoftware, setCurrentSoftware] = useState('');
+  const [wrapProjectType, setWrapProjectType] = useState('Commercial Vehicle Wrap');
+  const [vehicleModel, setVehicleModel] = useState('');
+  const [vehicleCount, setVehicleCount] = useState('1 vehicle');
+
+  // Agentic Websites product configuration state
+  const [agenticIndustry, setAgenticIndustry] = useState('');
+  const [agenticWebsiteUrl, setAgenticWebsiteUrl] = useState('');
+  const [agenticStartingPoint, setAgenticStartingPoint] = useState('undecided');
+  const [agenticPlan, setAgenticPlan] = useState('custom');
+  const [agenticCapabilities, setAgenticCapabilities] = useState<string[]>([]);
+  const [agenticExistingTools, setAgenticExistingTools] = useState('');
+
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Preselect service or solution context when arriving via ?service=...&solution=...
+  // Preselect service, product plan, or starting point when arriving via query parameters
   useEffect(() => {
     const params = new URLSearchParams(search);
     const svcParam = params.get('service');
     const solParam = params.get('solution');
-    if (svcParam) {
+    const planParam = params.get('plan')?.toLowerCase().trim() || '';
+    const startingPointParam = params.get('startingPoint')?.toLowerCase().trim() || '';
+
+    const normalizedSvc = svcParam?.toLowerCase().trim() || '';
+    const isAgenticQuery =
+      normalizedSvc === 'agentic websites' ||
+      normalizedSvc === 'agentic-websites' ||
+      Boolean(planParam) ||
+      Boolean(startingPointParam);
+
+    if (isAgenticQuery) {
+      setServiceInterest(AGENTIC_PRODUCT_VALUE);
+    } else if (svcParam) {
       const exact = BASE_SERVICE_OPTIONS.find(
-        (opt) => opt.value.toLowerCase() === svcParam.toLowerCase()
+        (opt) => opt.value.toLowerCase() === normalizedSvc
       );
       if (exact) {
         setServiceInterest(exact.value);
       } else {
         const partial = BASE_SERVICE_OPTIONS.find((opt) =>
-          opt.value.toLowerCase().includes(svcParam.toLowerCase())
+          opt.value.toLowerCase().includes(normalizedSvc)
         );
         setServiceInterest(partial ? partial.value : svcParam);
       }
     }
-    if (solParam) {
-      setAiProcess((prev) => prev || solParam);
+
+    if (
+      planParam === 'essential' ||
+      planParam === 'growth' ||
+      planParam === 'business' ||
+      planParam === 'custom'
+    ) {
+      setAgenticPlan(planParam);
+      if (PLAN_DEFAULT_CAPABILITIES[planParam]) {
+        setAgenticCapabilities(PLAN_DEFAULT_CAPABILITIES[planParam]);
+      }
+    }
+
+    if (
+      startingPointParam === 'new-website' ||
+      startingPointParam === 'upgrade-existing' ||
+      startingPointParam === 'undecided'
+    ) {
+      setAgenticStartingPoint(startingPointParam);
+    } else if (solParam) {
+      const lowerSol = solParam.toLowerCase();
+      if (lowerSol.includes('new agentic website')) {
+        setAgenticStartingPoint('new-website');
+      } else if (lowerSol.includes('upgrade')) {
+        setAgenticStartingPoint('upgrade-existing');
+      } else {
+        setAiProcess((prev) => prev || solParam);
+      }
     }
   }, [search]);
 
@@ -88,9 +218,33 @@ export function ContactPage() {
       : [{ value: serviceInterest, label: serviceInterest }, ...BASE_SERVICE_OPTIONS];
   }, [serviceInterest]);
 
+  const isAgenticProduct = serviceInterest === AGENTIC_PRODUCT_VALUE;
+
   const showAiFields =
-    serviceInterest.toLowerCase().includes('ai') ||
-    serviceInterest.toLowerCase().includes('automation');
+    !isAgenticProduct &&
+    (serviceInterest.toLowerCase().includes('ai') ||
+      serviceInterest.toLowerCase().includes('automation'));
+
+  const showWrapFields =
+    !isAgenticProduct &&
+    (serviceInterest.toLowerCase().includes('wrap') ||
+      serviceInterest.toLowerCase().includes('fleet'));
+
+  const toggleAgenticCapability = (cap: string) => {
+    setAgenticCapabilities((prev) =>
+      prev.includes(cap) ? prev.filter((item) => item !== cap) : [...prev, cap]
+    );
+  };
+
+  const bookCallHref = useMemo(() => {
+    if (!isAgenticProduct) return '/book-a-call';
+    const qs = new URLSearchParams({ topic: 'agentic-websites' });
+    if (agenticPlan && agenticPlan !== 'custom') qs.set('plan', agenticPlan);
+    if (agenticStartingPoint && agenticStartingPoint !== 'undecided') {
+      qs.set('startingPoint', agenticStartingPoint);
+    }
+    return `/book-a-call?${qs.toString()}`;
+  }, [isAgenticProduct, agenticPlan, agenticStartingPoint]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,23 +258,57 @@ export function ContactPage() {
       setError('Please enter a valid work email address.');
       return;
     }
-    if (message.trim().length < 10) {
+    if (!isAgenticProduct && message.trim().length < 10) {
       setError('Please share at least a brief overview of your project (10+ characters).');
       return;
     }
 
-    const extraContext: string[] = [
-      `Preferred Timeline: ${timeline}`,
-      `Contact Preference: ${contactPreference}`,
-    ];
+    const extraContext: string[] = [];
+
+    if (isAgenticProduct) {
+      extraContext.push('Enquiry Type: Agentic Websites Product Configuration');
+      extraContext.push(`Starting Point: ${formatStartingPointLabel(agenticStartingPoint)}`);
+      extraContext.push(`Preferred Product Configuration: ${formatPlanLabel(agenticPlan)}`);
+      if (agenticIndustry.trim()) {
+        extraContext.push(`Industry: ${agenticIndustry.trim()}`);
+      }
+      if (agenticWebsiteUrl.trim()) {
+        extraContext.push(`Existing Website URL: ${agenticWebsiteUrl.trim()}`);
+      }
+      if (agenticCapabilities.length > 0) {
+        extraContext.push(`Required AI & Automation Capabilities: ${agenticCapabilities.join(', ')}`);
+      }
+      if (agenticExistingTools.trim()) {
+        extraContext.push(`Existing Business Tools: ${agenticExistingTools.trim()}`);
+      }
+    }
+
+    extraContext.push(`Preferred Timeline: ${timeline}`);
+    extraContext.push(`Contact Preference: ${contactPreference}`);
+
     if (showAiFields && aiProcess.trim()) {
       extraContext.push(`Business Process to Automate: ${aiProcess.trim()}`);
     }
     if (showAiFields && currentSoftware.trim()) {
       extraContext.push(`Current Software / CRM: ${currentSoftware.trim()}`);
     }
+    if (showWrapFields) {
+      extraContext.push(`Wrap Project Type: ${wrapProjectType}`);
+      if (vehicleModel.trim()) {
+        extraContext.push(`Vehicle Make & Model: ${vehicleModel.trim()}`);
+      }
+      if (vehicleCount.trim()) {
+        extraContext.push(`Number of Vehicles: ${vehicleCount.trim()}`);
+      }
+    }
 
-    const compiledMessage = `${message.trim()}\n\n---\n${extraContext.join('\n')}`;
+    const primaryNote =
+      message.trim() ||
+      (isAgenticProduct
+        ? `Agentic Websites configuration enquiry (${formatPlanLabel(agenticPlan)} · ${formatStartingPointLabel(agenticStartingPoint)}).`
+        : '');
+
+    const compiledMessage = `${primaryNote}\n\n---\n${extraContext.join('\n')}`;
 
     setSubmitting(true);
     try {
@@ -130,23 +318,37 @@ export function ContactPage() {
         phone,
         company,
         serviceInterest,
-        budget,
+        budget: isAgenticProduct
+          ? `Product Configuration — ${formatPlanLabel(agenticPlan)}`
+          : budget,
         message: compiledMessage,
       });
       void fetch('/api/emails/lead-notify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kind: 'enquiry',
+          kind: isAgenticProduct ? 'agentic_product_enquiry' : 'enquiry',
           name,
           email,
           phone,
           service: serviceInterest,
-          budget,
+          budget: isAgenticProduct
+            ? `Product Configuration — ${formatPlanLabel(agenticPlan)}`
+            : budget,
           message: compiledMessage,
         }),
       }).catch(() => undefined);
-      navigate('/thank-you');
+
+      if (isAgenticProduct) {
+        const thankYouQs = new URLSearchParams({
+          service: AGENTIC_PRODUCT_VALUE,
+          plan: agenticPlan,
+          startingPoint: agenticStartingPoint,
+        });
+        navigate(`/thank-you?${thankYouQs.toString()}`);
+      } else {
+        navigate('/thank-you');
+      }
     } catch (err) {
       console.error('Failed to submit enquiry:', err);
       setError(
@@ -196,11 +398,11 @@ export function ContactPage() {
                 </p>
               </div>
               <Link
-                to="/book-a-call"
+                to={bookCallHref}
                 className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#FF1935] text-white text-xs font-bold hover:bg-white hover:text-[#101114] transition-colors shrink-0"
               >
                 <Calendar className="w-4 h-4" />
-                Book a Call
+                {isAgenticProduct ? 'Book Product Call' : 'Book a Call'}
               </Link>
             </div>
           </div>
@@ -248,7 +450,7 @@ export function ContactPage() {
                   {AGENCY_CONTACT.email}
                 </p>
                 <p className="text-xs text-[#5C626B] dark:text-white/60 mt-1">
-                  Structured responses within 1 business day
+                  Reviewed directly by our studio team
                 </p>
               </div>
             </a>
@@ -322,15 +524,15 @@ export function ContactPage() {
               <div className="pt-6 border-t border-white/10 space-y-4">
                 <div className="flex items-center gap-2 text-xs text-white/65">
                   <Clock className="w-4 h-4 text-[#FF1935]" />
-                  <span>Typical response within 1 business day</span>
+                  <span>Direct review by our studio team</span>
                 </div>
 
                 <Link
-                  to="/book-a-call"
+                  to={bookCallHref}
                   className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#FF1935] text-white text-sm font-bold hover:bg-white hover:text-[#101114] transition-colors"
                 >
                   <Calendar className="w-4 h-4" />
-                  Book a Discovery Call
+                  {isAgenticProduct ? 'Book a Product Discovery Call' : 'Book a Discovery Call'}
                   <ArrowUpRight className="w-4 h-4" />
                 </Link>
               </div>
@@ -341,19 +543,55 @@ export function ContactPage() {
           <div className="lg:col-span-7 bg-white dark:bg-[#11141D] border border-[#E4E5E7] dark:border-white/10 rounded-3xl p-8 sm:p-10 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
               <div>
-                <h2 className="text-2xl font-extrabold">Project Enquiry Form</h2>
+                <h2 className="text-2xl font-extrabold">
+                  {isAgenticProduct ? 'Agentic Websites Configuration Enquiry' : 'Project Enquiry Form'}
+                </h2>
                 <p className="text-xs text-[#5C626B] dark:text-white/60 mt-1">
-                  Share as much or as little detail as you have right now.
+                  {isAgenticProduct
+                    ? 'Configure your requirements below. Only your name and email are required to start the conversation.'
+                    : 'Share as much or as little detail as you have right now.'}
                 </p>
               </div>
               <Link
-                to="/book-a-call"
+                to={bookCallHref}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#E4E5E7] dark:border-white/15 text-xs font-bold hover:border-[#FF1935] hover:text-[#FF1935] transition-colors"
               >
                 <Calendar className="w-3.5 h-3.5 text-[#FF1935]" />
                 Prefer a Call? Book Slot
               </Link>
             </div>
+
+            {isAgenticProduct && (
+              <div className="mb-6 rounded-2xl bg-[#101114] text-white border border-white/12 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#FF1935]">
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    Selected Product Context
+                  </span>
+                  <Link
+                    to="/solutions/agentic-websites#plans"
+                    className="text-[11px] font-semibold text-white/70 hover:text-white underline underline-offset-2"
+                  >
+                    Review Product Plans
+                  </Link>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-md bg-white/[0.08] border border-white/12 font-semibold">
+                    Product: Agentic Websites
+                  </span>
+                  <span className="px-2.5 py-1 rounded-md bg-white/[0.08] border border-white/12 font-semibold">
+                    Starting Point: {formatStartingPointLabel(agenticStartingPoint)}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-md bg-[#FF1935]/20 border border-[#FF1935]/40 text-white font-semibold">
+                    Configuration: {formatPlanLabel(agenticPlan)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/60 leading-relaxed">
+                  No payment is collected online. We review your configuration, technical
+                  compatibility and commercial terms with you before work begins.
+                </p>
+              </div>
+            )}
 
             {error && (
               <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-sm text-red-600 dark:text-red-300">
@@ -421,7 +659,7 @@ export function ContactPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
-                    Primary Service *
+                    {isAgenticProduct ? 'Product / Service *' : 'Primary Service *'}
                   </label>
                   <ThemeSelect
                     ariaLabel="Primary Service"
@@ -431,26 +669,205 @@ export function ContactPage() {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
-                    Typical Investment Range
-                  </label>
-                  <ThemeSelect
-                    ariaLabel="Typical Investment Range"
-                    value={budget}
-                    onChange={setBudget}
-                    options={[
-                      { value: 'Tailored Quotation', label: 'Not sure yet — tailored quotation' },
-                      { value: 'Under £1,500', label: 'Under £1,500' },
-                      { value: '£1,500 – £3,500', label: '£1,500 – £3,500' },
-                      { value: '£3,500 – £7,500', label: '£3,500 – £7,500' },
-                      { value: '£7,500 – £15,000', label: '£7,500 – £15,000' },
-                      { value: '£15,000+', label: '£15,000+' },
-                      { value: 'Monthly Partnership', label: 'Monthly Growth Plan' },
-                    ]}
-                  />
-                </div>
+                {isAgenticProduct ? (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                      Industry
+                    </label>
+                    <ThemeSelect
+                      ariaLabel="Industry"
+                      value={agenticIndustry}
+                      onChange={setAgenticIndustry}
+                      options={AGENTIC_INDUSTRY_OPTIONS}
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                      Typical Investment Range
+                    </label>
+                    <ThemeSelect
+                      ariaLabel="Typical Investment Range"
+                      value={budget}
+                      onChange={setBudget}
+                      options={[
+                        { value: 'Tailored Quotation', label: 'Not sure yet — tailored quotation' },
+                        { value: 'Under £1,500', label: 'Under £1,500' },
+                        { value: '£1,500 – £3,500', label: '£1,500 – £3,500' },
+                        { value: '£3,500 – £7,500', label: '£3,500 – £7,500' },
+                        { value: '£7,500 – £15,000', label: '£7,500 – £15,000' },
+                        { value: '£15,000+', label: '£15,000+' },
+                        { value: 'Monthly Partnership', label: 'Monthly Growth Plan' },
+                      ]}
+                    />
+                  </div>
+                )}
               </div>
+
+              {isAgenticProduct && (
+                <div className="rounded-2xl bg-[#F6F6F4] dark:bg-white/[0.04] border border-[#E4E5E7] dark:border-white/10 p-5 sm:p-6 space-y-5">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[#FF1935]">
+                    <Bot className="w-4 h-4" aria-hidden="true" />
+                    <span>Agentic Websites Configuration Details</span>
+                  </div>
+
+                  {/* New website or existing website upgrade */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                      Starting Point (New Website or Existing Upgrade)
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {AGENTIC_STARTING_POINTS.map((opt) => {
+                        const active = agenticStartingPoint === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setAgenticStartingPoint(opt.value)}
+                            aria-pressed={active}
+                            className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#101114] dark:bg-[#FF1935] text-white border-[#101114] dark:border-[#FF1935]'
+                                : 'bg-white dark:bg-[#11141D] text-[#101114] dark:text-white/80 border-[#E4E5E7] dark:border-white/12 hover:border-[#FF1935]/50'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Preferred product configuration + Existing website URL */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                        Preferred Product Configuration
+                      </label>
+                      <ThemeSelect
+                        ariaLabel="Preferred Product Configuration"
+                        value={agenticPlan}
+                        onChange={(val) => {
+                          setAgenticPlan(val);
+                          if (PLAN_DEFAULT_CAPABILITIES[val] && agenticCapabilities.length === 0) {
+                            setAgenticCapabilities(PLAN_DEFAULT_CAPABILITIES[val]);
+                          }
+                        }}
+                        options={AGENTIC_PLAN_OPTIONS.map((o) => ({
+                          value: o.value,
+                          label: o.label,
+                        }))}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                        Existing Website URL (If Applicable)
+                      </label>
+                      <input
+                        type="text"
+                        value={agenticWebsiteUrl}
+                        onChange={(e) => setAgenticWebsiteUrl(e.target.value)}
+                        placeholder="https://yourbusiness.co.uk"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E5E7] dark:border-white/10 bg-white dark:bg-[#11141D] text-sm text-[#101114] dark:text-white focus:outline-none focus:border-[#FF1935]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Required AI & automation capabilities */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                      Required AI &amp; Automation Capabilities (Optional)
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {AGENTIC_CAPABILITY_OPTIONS.map((cap) => {
+                        const selected = agenticCapabilities.includes(cap);
+                        return (
+                          <button
+                            key={cap}
+                            type="button"
+                            onClick={() => toggleAgenticCapability(cap)}
+                            aria-pressed={selected}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-[#FF1935] text-white border-[#FF1935]'
+                                : 'bg-white dark:bg-[#11141D] text-[#101114] dark:text-white/80 border-[#E4E5E7] dark:border-white/12 hover:border-[#FF1935]/50'
+                            }`}
+                          >
+                            {cap}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Existing business tools */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                      Existing Business Tools (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={agenticExistingTools}
+                      onChange={(e) => setAgenticExistingTools(e.target.value)}
+                      placeholder="e.g. CRM, booking calendar, email provider, current website platform"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E5E7] dark:border-white/10 bg-white dark:bg-[#11141D] text-sm text-[#101114] dark:text-white focus:outline-none focus:border-[#FF1935]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {showWrapFields && (
+                <div className="rounded-2xl bg-[#F6F6F4] dark:bg-white/[0.04] border border-[#E4E5E7] dark:border-white/10 p-5 space-y-4">
+                  <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#FF1935]">
+                    Vehicle Wrap Details (Optional)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                        Project Type
+                      </label>
+                      <ThemeSelect
+                        ariaLabel="Wrap Project Type"
+                        value={wrapProjectType}
+                        onChange={setWrapProjectType}
+                        options={[
+                          { value: 'Commercial Vehicle Wrap', label: 'Commercial Vehicle Wrap' },
+                          { value: 'Fleet Livery System', label: 'Fleet Livery System' },
+                          {
+                            value: 'Vehicle Signage & Lettering',
+                            label: 'Vehicle Signage & Lettering',
+                          },
+                          { value: 'White-Label Wrap Design', label: 'White-Label Wrap Design' },
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                        Vehicle Make &amp; Model
+                      </label>
+                      <input
+                        type="text"
+                        value={vehicleModel}
+                        onChange={(e) => setVehicleModel(e.target.value)}
+                        placeholder="e.g. Ford Transit Custom L2H1"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E5E7] dark:border-white/10 bg-white dark:bg-white/5 text-sm text-[#101114] dark:text-white focus:outline-none focus:border-[#FF1935]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
+                        Number of Vehicles
+                      </label>
+                      <input
+                        type="text"
+                        value={vehicleCount}
+                        onChange={(e) => setVehicleCount(e.target.value)}
+                        placeholder="e.g. 1 vehicle or 5 vans"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E5E7] dark:border-white/10 bg-white dark:bg-white/5 text-sm text-[#101114] dark:text-white focus:outline-none focus:border-[#FF1935]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <div>
@@ -525,14 +942,18 @@ export function ContactPage() {
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-[0.08em] text-[#5C626B] dark:text-white/65 mb-2">
-                  Project Overview *
+                  {isAgenticProduct ? 'Additional Requirements (Optional)' : 'Project Overview *'}
                 </label>
                 <textarea
-                  required
+                  required={!isAgenticProduct}
                   rows={5}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Tell us about your business, what problem you want to solve, or any links we should review..."
+                  placeholder={
+                    isAgenticProduct
+                      ? 'Share any goals, customer journey details, compliance considerations or questions about Agentic Websites...'
+                      : 'Tell us about your business, what problem you want to solve, or any links we should review...'
+                  }
                   className="w-full px-4 py-3 rounded-xl border border-[#E4E5E7] dark:border-white/10 bg-[#F6F6F4] dark:bg-white/5 text-sm text-[#101114] dark:text-white focus:outline-none focus:border-[#FF1935]"
                 />
               </div>
@@ -542,7 +963,11 @@ export function ContactPage() {
                 disabled={submitting}
                 className="w-full inline-flex items-center justify-center gap-2 px-7 py-4 rounded-full bg-[#FF1935] text-white text-sm font-bold hover:bg-[#101114] dark:hover:bg-white dark:hover:text-[#101114] transition-colors disabled:opacity-50 cursor-pointer"
               >
-                {submitting ? 'Sending Enquiry...' : 'Submit Project Enquiry'}
+                {submitting
+                  ? 'Sending Enquiry...'
+                  : isAgenticProduct
+                  ? 'Submit Product Configuration Enquiry'
+                  : 'Submit Project Enquiry'}
                 <ArrowUpRight className="w-4 h-4" />
               </button>
             </form>

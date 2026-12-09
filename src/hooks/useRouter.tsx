@@ -8,18 +8,21 @@ interface RouterContextValue {
 
 const RouterContext = createContext<RouterContextValue | null>(null);
 
-function parseLocation(input: string): { pathname: string; search: string } {
+function parseLocation(input: string): { pathname: string; search: string; hash: string } {
   try {
     const url = new URL(input, window.location.origin);
     return {
       pathname: url.pathname || '/',
       search: url.search || '',
+      hash: url.hash || '',
     };
   } catch {
-    const [pathPart, queryPart] = input.split('?');
+    const [withoutHash, hashPart] = input.split('#');
+    const [pathPart, queryPart] = withoutHash.split('?');
     return {
       pathname: pathPart || '/',
       search: queryPart ? `?${queryPart}` : '',
+      hash: hashPart ? `#${hashPart}` : '',
     };
   }
 }
@@ -44,13 +47,28 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
   const navigate = useCallback((to: string) => {
     const normalized = to.startsWith('/') ? to : `/${to}`;
     const parsed = parseLocation(normalized);
-    const currentFull = `${window.location.pathname}${window.location.search}`;
-    const nextFull = `${parsed.pathname}${parsed.search}`;
+    const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const nextFull = `${parsed.pathname}${parsed.search}${parsed.hash}`;
     if (nextFull !== currentFull) {
       window.history.pushState({}, '', nextFull);
-      setLocationState(parsed);
+      setLocationState({ pathname: parsed.pathname, search: parsed.search });
     }
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    if (parsed.hash) {
+      const targetId = decodeURIComponent(parsed.hash.slice(1));
+      window.requestAnimationFrame(() => {
+        window.setTimeout(() => {
+          const el = document.getElementById(targetId);
+          if (el) {
+            const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
+          } else {
+            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          }
+        }, 60);
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
   }, []);
 
   return (
